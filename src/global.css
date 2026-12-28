@@ -1,0 +1,38 @@
+@import "tailwindcss/theme.css" layer(theme);
+@import "tailwindcss/preflight.css" layer(base);
+@import "tailwindcss/utilities.css";
+@import "nativewind/theme";
+
+:root {
+  --app-background: #f4f3f5;
+  --app-surface: #ffffff;
+  --app-ink: #111318;
+  --app-muted: #667085;
+  --app-divider: #e9e8ec;
+  --summary-background: #191a1e;
+  --summary-muted: #d5d7de;
+  --member-david: #2563eb;
+  --member-spouse: #df2676;
+  --budget-home: #f05a13;
+  --budget-veracruz: #0e9b8e;
+  --budget-savings: #7a3cf0;
+  --status-good: #00875a;
+  --status-warning: #e45d12;
+}
+
+@theme inline {
+  --color-app-background: var(--app-background);
+  --color-app-surface: var(--app-surface);
+  --color-app-ink: var(--app-ink);
+  --color-app-muted: var(--app-muted);
+  --color-app-divider: var(--app-divider);
+  --color-summary-background: var(--summary-background);
+  --color-summary-muted: var(--summary-muted);
+  --color-member-david: var(--member-david);
+  --color-member-spouse: var(--member-spouse);
+  --color-budget-home: var(--budget-home);
+  --color-budget-veracruz: var(--budget-veracruz);
+  --color-budget-savings: var(--budget-savings);
+  --color-status-good: var(--status-good);
+  --color-status-warning: var(--status-warning);
+}
