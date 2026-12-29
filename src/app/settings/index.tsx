@@ -34,6 +34,7 @@ export default function SettingsScreen() {
   const [editor, setEditor] = useState<'profile' | 'goal' | null>(null);
   const [profileName, setProfileName] = useState('');
   const [goalDraft, setGoalDraft] = useState('');
+  const [savingGoal, setSavingGoal] = useState(false);
   const [copied, setCopied] = useState(false);
   const [openBudgetId, setOpenBudgetId] = useState<string | null>(null);
   const [budgetNameDrafts, setBudgetNameDrafts] = useState<Record<string, string>>({});
@@ -97,14 +98,28 @@ export default function SettingsScreen() {
   }
 
   async function saveGoal(value: string) {
-    if (!savingsBudget) return;
-    const amount = Number(value.replace(/[$,\s]/g, '').replace(',', '.'));
-    if (!Number.isFinite(amount) || amount < 0) { setError('La meta debe ser un monto de cero o mayor.'); return; }
-    const { error: updateError } = await supabase.from('budgets').update({ goal_amount: amount })
-      .eq('id', savingsBudget.id).eq('household_id', householdId);
-    if (updateError) { setError(friendlyError(updateError)); return; }
-    setBudgets((items) => items.map((budget) => budget.id === savingsBudget.id ? { ...budget, goal_amount: amount } : budget));
-    setGoalDraft(String(amount));
+    if (!savingsBudget || savingGoal) return false;
+    const normalizedAmount = value.replace(/[$,\s]/g, '').replace(',', '.');
+    if (!normalizedAmount) { setError('Ingresa el monto de la meta.'); return false; }
+    const amount = Number(normalizedAmount);
+    if (!Number.isFinite(amount) || amount < 0) { setError('La meta debe ser un monto de cero o mayor.'); return false; }
+    setSavingGoal(true);
+    setError('');
+    try {
+      const { data, error: updateError } = await supabase.from('budgets').update({ goal_amount: amount })
+        .eq('id', savingsBudget.id).eq('household_id', householdId).select('id, goal_amount').maybeSingle();
+      if (updateError) { setError(friendlyError(updateError)); return false; }
+      if (!data) { setError('No se guardó la meta. Revisa que sigas dentro del hogar.'); return false; }
+      const savedAmount = Number(data.goal_amount ?? amount);
+      setBudgets((items) => items.map((budget) => budget.id === savingsBudget.id ? { ...budget, goal_amount: savedAmount } : budget));
+      setGoalDraft(String(savedAmount));
+      return true;
+    } catch (saveError) {
+      setError(friendlyError(saveError));
+      return false;
+    } finally {
+      setSavingGoal(false);
+    }
   }
 
   async function copyInviteCode() {
@@ -207,6 +222,11 @@ export default function SettingsScreen() {
     setGoalDraft(String(savingsBudget?.goal_amount ?? 0));
     setError('');
     setEditor('goal');
+  }
+
+  async function submitGoal() {
+    const saved = await saveGoal(goalDraft);
+    if (saved) setEditor(null);
   }
 
   return (
@@ -338,11 +358,11 @@ export default function SettingsScreen() {
               </View>
             </> : <View className="gap-2">
               <AppText className="text-xs font-medium text-app-muted">Meta</AppText>
-              <TextInput accessibilityLabel="Meta del fondo de ahorro" value={goalDraft} onChangeText={setGoalDraft} onEndEditing={(event) => void saveGoal(event.nativeEvent.text)} keyboardType="decimal-pad" returnKeyType="done" className="rounded-xl border border-app-divider bg-white px-4 py-3 text-xl font-semibold text-app-ink" />
-              <AppText className="text-xs text-app-muted">Se guarda al terminar de editar.</AppText>
+              <TextInput accessibilityLabel="Meta del fondo de ahorro" value={goalDraft} onChangeText={setGoalDraft} onSubmitEditing={() => void submitGoal()} keyboardType="decimal-pad" returnKeyType="done" className="rounded-xl border border-app-divider bg-white px-4 py-3 text-xl font-semibold text-app-ink" />
+              <AppText className="text-xs text-app-muted">Guarda el monto para actualizar la meta del fondo.</AppText>
             </View>}
             {error ? <AppText accessibilityRole="alert" className="text-sm text-status-over">{error}</AppText> : null}
-            <Pressable onPress={() => setEditor(null)} className="items-center rounded-xl bg-summary-background py-3"><AppText className="text-sm font-semibold text-white">Listo</AppText></Pressable>
+            {editor === 'goal' ? <Pressable disabled={savingGoal} onPress={() => void submitGoal()} className="items-center rounded-xl bg-summary-background py-3 disabled:opacity-50"><AppText className="text-sm font-semibold text-white">{savingGoal ? 'Guardando…' : 'Guardar meta'}</AppText></Pressable> : <Pressable onPress={() => setEditor(null)} className="items-center rounded-xl bg-summary-background py-3"><AppText className="text-sm font-semibold text-white">Listo</AppText></Pressable>}
           </Pressable>
         </Pressable>
       </Modal>
