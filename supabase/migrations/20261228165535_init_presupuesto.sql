@@ -124,7 +124,7 @@ create policy "delete own expenses" on public.expenses
   for delete using (user_id = auth.uid());
 
 -- =========================================================
--- Vista: gastado por mes, departamento, concepto y persona
+-- Vista: gastado por mes, rubro, concepto y persona
 -- =========================================================
 create view public.monthly_spending
 with (security_invoker = true) as
