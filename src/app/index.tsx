@@ -1,5 +1,4 @@
 import { Link, Stack, router } from 'expo-router';
-import { Image } from 'expo-image';
 import { SymbolView } from 'expo-symbols';
 import { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, View } from 'react-native';
@@ -7,14 +6,13 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { BottomNavigation } from '@/components/bottom-navigation';
 import { BudgetCard } from '@/components/budget-card';
+import { HomeHeader } from '@/components/home-header';
 import { IncomeCard } from '@/components/income-card';
-import { MonthSelector } from '@/components/month-selector';
 import { AppText } from '@/components/ui/app-text';
-import { Avatar } from '@/components/ui/avatar';
 import { Card } from '@/components/ui/card';
 import { ProgressBar } from '@/components/ui/progress-bar';
 import { friendlyError, formatCurrency, getHouseholdContext, monthRange } from '@/lib/household';
-import { currentMonthKey } from '@/lib/month';
+import { currentMonthKey, getMonthLabel } from '@/lib/month';
 import { supabase } from '@/lib/supabase';
 
 type Member = { user_id: string; display_name: string; color: string };
@@ -23,7 +21,7 @@ type Category = { id: string; budget_id: string; name: string; planned_amount: n
 type Expense = { budget_id: string; amount: number | string };
 type Income = { user_id: string; amount: number | string };
 type MonthSummary = { carryover: number | string; income: number | string; planned: number | string; spent: number | string; unassigned: number | string };
-type DashboardData = { members: Member[]; budgets: Budget[]; categories: Category[]; plans: { category_id: string; planned_amount: number | string }[]; expenses: Expense[]; savingsBalances: { budget_id: string; total: number | string }[]; incomes: Income[]; summary: MonthSummary | null };
+type DashboardData = { currentUserId: string; members: Member[]; budgets: Budget[]; categories: Category[]; plans: { category_id: string; planned_amount: number | string }[]; expenses: Expense[]; savingsBalances: { budget_id: string; total: number | string }[]; incomes: Income[]; summary: MonthSummary | null };
 
 const fallbackDepartmentColors: Record<string, { strong: string; soft: string; icon: string }> = {
   'Casa La Perla': { strong: '#ea580c', soft: '#ffedd5', icon: 'house.fill' },
@@ -78,7 +76,7 @@ export default function Index() {
         : { data: [], error: null };
       if (savingsResult.error) throw savingsResult.error;
       setState({ status: 'ready', data: {
-        members: results[0].data ?? [], budgets: results[1].data ?? [], categories: results[2].data ?? [],
+        currentUserId: context.userId, members: results[0].data ?? [], budgets: results[1].data ?? [], categories: results[2].data ?? [],
         plans: results[3].data ?? [], expenses: results[4].data ?? [], savingsBalances: savingsResult.data ?? [], incomes: results[5].data ?? [], summary: results[6].data?.[0] ?? null,
       } });
     } catch (error) {
@@ -91,12 +89,17 @@ export default function Index() {
   useEffect(() => { void load(); }, [load, reload]);
 
   const data = state.status === 'ready' ? state.data : null;
+  const currentMemberName = data?.members.find((member) => member.user_id === data.currentUserId)?.display_name;
   const totalIncome = Number(data?.summary?.income ?? data?.incomes.reduce((sum, income) => sum + Number(income.amount), 0) ?? 0);
   const totalSpent = Number(data?.summary?.spent ?? data?.expenses.reduce((sum, expense) => sum + Number(expense.amount), 0) ?? 0);
   const planAmounts = new Map((data?.plans ?? []).map((plan) => [plan.category_id, Number(plan.planned_amount)]));
   const activeBudgetIds = new Set(data?.budgets.map((budget) => budget.id) ?? []);
-  const categoryPlanTotal = data?.categories.filter((category) => activeBudgetIds.has(category.budget_id)).reduce((sum, category) => sum + (planAmounts.get(category.id) ?? Number(category.planned_amount)), 0) ?? 0;
+  const activeCategories = data?.categories.filter((category) => activeBudgetIds.has(category.budget_id)) ?? [];
+  const categoryPlanTotal = activeCategories.reduce((sum, category) => sum + (planAmounts.get(category.id) ?? Number(category.planned_amount)), 0);
   const totalPlanned = categoryPlanTotal;
+  const hasIncome = totalIncome > 0;
+  const hasPlan = activeCategories.length > 0 && activeCategories.every((category) => (planAmounts.get(category.id) ?? Number(category.planned_amount)) > 0);
+  const hasExpense = totalSpent > 0;
   const carryover = Number(data?.summary?.carryover ?? 0);
   const remaining = carryover + totalIncome - totalSpent;
   const unassigned = Number(data?.summary?.unassigned ?? carryover + totalIncome - totalPlanned);
@@ -112,23 +115,12 @@ export default function Index() {
       <Stack.Screen options={{ headerShown: false }} />
       <View className="flex-1 bg-app-background">
         <ScrollView className="flex-1" contentInsetAdjustmentBehavior="automatic" contentContainerStyle={{ gap: 16, paddingHorizontal: 18, paddingBottom: 24, paddingTop: 8 }}>
-          <View className="flex-row items-center justify-between">
-            <MonthSelector month={month} onMonthChange={setMonth} />
-            <View className="flex-row items-center pt-2">
-              {(data?.members ?? []).slice(0, 2).map((member, index) => (
-                <Avatar key={member.user_id} initials={member.display_name.slice(0, 1).toUpperCase()} label={member.display_name} colorClassName="bg-app-muted" color={member.color} className={index ? '-ml-1' : 'z-10'} />
-              ))}
-            </View>
-          </View>
-
-          <View className="h-[104px] w-full items-center justify-center overflow-hidden rounded-3xl bg-app-surface">
-            <Image
-              source={require('@/public/budget.svg')}
-              contentFit="contain"
-              accessibilityLabel="Ilustración de una persona organizando su presupuesto"
-              style={{ width: '76%', height: '88%' }}
-            />
-          </View>
+          <HomeHeader
+            name={currentMemberName}
+            members={data?.members ?? []}
+            month={month}
+            onMonthChange={setMonth}
+          />
 
           {state.status === 'loading' && <Card className="items-center gap-3 rounded-3xl bg-app-surface p-8"><ActivityIndicator color="#18181b" /><AppText className="text-sm text-app-muted">Cargando el resumen del mes…</AppText></Card>}
           {state.status === 'error' && <Card className="gap-3 rounded-3xl bg-app-surface p-4"><AppText className="font-semibold text-app-ink">No pudimos cargar el resumen</AppText><AppText className="text-sm text-app-muted">{state.message}</AppText><Pressable onPress={() => setReload((value) => value + 1)} className="self-start rounded-xl bg-summary-background px-4 py-2.5"><AppText className="text-sm font-semibold text-white">Reintentar</AppText></Pressable></Card>}
@@ -141,6 +133,32 @@ export default function Index() {
           </Card>}
 
           {state.status === 'ready' && <>
+            {(!hasIncome || !hasPlan) && <Card className="gap-3 rounded-3xl bg-app-surface p-4">
+              <View className="gap-1">
+                <AppText className="text-base font-bold text-app-ink">Arranca tu mes</AppText>
+                <AppText className="text-sm text-app-muted">Completa estos pasos para poner tu presupuesto en marcha.</AppText>
+              </View>
+              <View className="gap-1">
+                {[
+                  { label: `Registra los ingresos de ${getMonthLabel(month).toLowerCase()}`, done: hasIncome, href: '/incomes' as const },
+                  { label: 'Asigna el plan a cada rubro', done: hasPlan, href: { pathname: '/plan' as const, params: { month } } },
+                  { label: 'Registra tu primer gasto', done: hasExpense, href: '/expenses/new' as const },
+                ].map((step) => (
+                  <Link key={step.label} href={step.href} asChild>
+                    <Pressable className="min-h-11 flex-row items-center gap-3 rounded-xl px-2">
+                      <SymbolView
+                        name={step.done
+                          ? { ios: 'checkmark.circle.fill', android: 'check_circle', web: 'check_circle' }
+                          : { ios: 'circle', android: 'radio_button_unchecked', web: 'radio_button_unchecked' }}
+                        size={20}
+                        tintColor={step.done ? '#16a34a' : '#a1a1aa'}
+                      />
+                      <AppText className={`flex-1 text-sm ${step.done ? 'text-app-muted' : 'font-medium text-app-ink'}`}>{step.label}</AppText>
+                    </Pressable>
+                  </Link>
+                ))}
+              </View>
+            </Card>}
             <Card className="gap-3 rounded-[28px] bg-summary-background px-5 py-5">
               <AppText className="text-sm text-summary-muted">{remaining >= 0 ? 'Les queda este mes' : 'Se pasaron del plan'}</AppText>
               <AppText className="text-[38px] font-bold leading-[42px] tracking-tight text-white">{formatCurrency(remaining)}</AppText>
