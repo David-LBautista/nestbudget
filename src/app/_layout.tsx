@@ -4,6 +4,8 @@ import { useFonts } from 'expo-font';
 import { Stack } from 'expo-router';
 import { ActivityIndicator, View } from 'react-native';
 
+import { ToastProvider } from '@/components/toast-provider';
+
 export default function RootLayout() {
   const [loaded] = useFonts([{
     fontFamily: 'Inter',
@@ -24,14 +26,16 @@ export default function RootLayout() {
   }
 
   return (
-    <Stack
-      screenOptions={{
-        headerShadowVisible: false,
-        headerStyle: { backgroundColor: '#f4f4f5' },
-        headerTintColor: '#18181b',
-        headerTitleStyle: { color: '#18181b', fontFamily: 'Inter', fontWeight: '600' },
-        contentStyle: { backgroundColor: '#f4f4f5' },
-      }}
-    />
+    <ToastProvider>
+      <Stack
+        screenOptions={{
+          headerShadowVisible: false,
+          headerStyle: { backgroundColor: '#f4f4f5' },
+          headerTintColor: '#18181b',
+          headerTitleStyle: { color: '#18181b', fontFamily: 'Inter', fontWeight: '600' },
+          contentStyle: { backgroundColor: '#f4f4f5' },
+        }}
+      />
+    </ToastProvider>
   );
 }

@@ -3,12 +3,14 @@ import { useState } from 'react';
 import { Pressable, ScrollView, TextInput, View } from 'react-native';
 import { SymbolView } from 'expo-symbols';
 
+import { useToast } from '@/components/toast-provider';
 import { AppText } from '@/components/ui/app-text';
 import { Card } from '@/components/ui/card';
 import { friendlyError } from '@/lib/household';
 import { supabase } from '@/lib/supabase';
 
 export default function LoginScreen() {
+  const { showToast } = useToast();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -19,23 +21,29 @@ export default function LoginScreen() {
 
   async function submit() {
     if (busy) return;
-    if (!email.trim() || password.length < 6) { setError('Escribe un correo y una contraseña de al menos 6 caracteres.'); return; }
+    if (!email.trim() || password.length < 6) { const message = 'Escribe un correo y una contraseña de al menos 6 caracteres.'; setError(message); showToast(message, 'error'); return; }
     setBusy(true); setError(''); setNotice('');
-    const result = mode === 'login'
-      ? await supabase.auth.signInWithPassword({ email: email.trim(), password })
-      : await supabase.auth.signUp({ email: email.trim(), password });
-    setBusy(false);
-    if (result.error) { setError(friendlyError(result.error)); return; }
-    if (mode === 'signup' && !result.data.session) { setNotice('Revisa tu correo para confirmar la cuenta. Después vuelve para iniciar sesión.'); return; }
-    const { data: member, error: memberError } = await supabase
-      .from('household_members')
-      .select('household_id')
-      .eq('user_id', result.data.user?.id ?? '')
-      .limit(1)
-      .maybeSingle();
-    setBusy(false);
-    if (memberError) { setError(friendlyError(memberError)); return; }
-    router.replace(member ? '/' : '/welcome');
+    try {
+      const result = mode === 'login'
+        ? await supabase.auth.signInWithPassword({ email: email.trim(), password })
+        : await supabase.auth.signUp({ email: email.trim(), password });
+      if (result.error) throw result.error;
+      if (mode === 'signup' && !result.data.session) {
+        const message = 'Revisa tu correo para confirmar la cuenta. Después vuelve para iniciar sesión.';
+        setNotice(message); showToast(message, 'info'); return;
+      }
+      const { data: member, error: memberError } = await supabase
+        .from('household_members')
+        .select('household_id')
+        .eq('user_id', result.data.user?.id ?? '')
+        .limit(1)
+        .maybeSingle();
+      if (memberError) throw memberError;
+      showToast(mode === 'login' ? 'Sesión iniciada' : 'Cuenta creada');
+      router.replace(member ? '/' : '/welcome');
+    } catch (submitError) {
+      const message = friendlyError(submitError); setError(message); showToast(message, 'error');
+    } finally { setBusy(false); }
   }
 
   return <><Stack.Screen options={{ title: '', headerShown: false }} /><View className="flex-1 bg-app-background"><ScrollView contentContainerStyle={{ flexGrow: 1, justifyContent: 'center', paddingHorizontal: 24, paddingVertical: 32 }} keyboardShouldPersistTaps="handled"><View className="gap-3"><View className="h-12 w-12 items-center justify-center rounded-2xl bg-summary-background"><SymbolView name={{ ios: 'house.fill', android: 'home', web: 'home' }} size={24} tintColor="#ffffff" /></View><AppText className="text-2xl font-bold text-app-ink">Presupuesto familiar</AppText><AppText className="text-sm text-app-muted">{mode === 'login' ? 'Inicia sesión para ver el mes' : 'Crea tu cuenta para empezar'}</AppText>

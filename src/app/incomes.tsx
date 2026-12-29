@@ -6,6 +6,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AddIncomeSheet, type ExistingIncome, type IncomeValue } from '@/components/add-income-sheet';
 import { BottomNavigation } from '@/components/bottom-navigation';
 import { MonthSelector } from '@/components/month-selector';
+import { useToast } from '@/components/toast-provider';
 import { AppText } from '@/components/ui/app-text';
 import { Card } from '@/components/ui/card';
 import { friendlyError, formatCurrency, getHouseholdContext, localDateKey } from '@/lib/household';
@@ -17,6 +18,7 @@ type Income = ExistingIncome & { id: string; user_id: string };
 
 export default function IncomesScreen() {
   const insets = useSafeAreaInsets();
+  const { showToast } = useToast();
   const [month, setMonth] = useState(() => suggestedIncomeMonth(localDateKey()));
   const [members, setMembers] = useState<Member[]>([]);
   const [incomes, setIncomes] = useState<Income[]>([]);
@@ -71,13 +73,20 @@ export default function IncomesScreen() {
     setSaving(true);
     setError('');
     try {
-      const result = editingIncome
-        ? await supabase.from('monthly_incomes').update({ amount: value.amount, source: value.source, received_on: value.received_on, month: value.month }).eq('id', editingIncome.id).eq('user_id', ownId)
-        : await supabase.from('monthly_incomes').insert({ household_id: householdId, user_id: ownId, ...value });
-      if (result.error) throw new Error(friendlyError(result.error));
+      if (editingIncome) {
+        const { data, error: updateError } = await supabase.from('monthly_incomes').update({ amount: value.amount, source: value.source, received_on: value.received_on, month: value.month }).eq('id', editingIncome.id).eq('user_id', ownId).select('id').maybeSingle();
+        if (updateError) throw new Error(friendlyError(updateError));
+        if (!data) throw new Error('No encontramos el ingreso para actualizarlo.');
+      } else {
+        const { error: insertError } = await supabase.from('monthly_incomes').insert({ household_id: householdId, user_id: ownId, ...value });
+        if (insertError) throw new Error(friendlyError(insertError));
+      }
+      showToast(editingIncome ? 'Ingreso actualizado' : 'Ingreso guardado');
       setEditingIncome(null);
       if (value.month === month) setReload((current) => current + 1);
       else setMonth(value.month);
+    } catch (saveError) {
+      throw saveError instanceof Error ? saveError : new Error(friendlyError(saveError));
     } finally {
       setSaving(false);
     }
@@ -86,10 +95,15 @@ export default function IncomesScreen() {
   async function deleteIncome(id: string) {
     setSaving(true);
     setError('');
-    const { error: deleteError } = await supabase.from('monthly_incomes').delete().eq('id', id).eq('user_id', ownId);
-    setSaving(false);
-    if (deleteError) { setError(friendlyError(deleteError)); return; }
-    setDeleteId(null); setReload((value) => value + 1);
+    try {
+      const { data, error: deleteError } = await supabase.from('monthly_incomes').delete().eq('id', id).eq('user_id', ownId).select('id').maybeSingle();
+      if (deleteError) throw deleteError;
+      if (!data) throw new Error('No encontramos el ingreso para eliminarlo.');
+      setDeleteId(null); setReload((value) => value + 1);
+      showToast('Ingreso eliminado');
+    } catch (deleteError) {
+      const message = friendlyError(deleteError); setError(message); showToast(message, 'error');
+    } finally { setSaving(false); }
   }
 
   function openAddSheet() {

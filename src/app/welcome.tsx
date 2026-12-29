@@ -2,12 +2,14 @@ import { Stack, router } from 'expo-router';
 import { useState } from 'react';
 import { Pressable, ScrollView, TextInput, View } from 'react-native';
 
+import { useToast } from '@/components/toast-provider';
 import { AppText } from '@/components/ui/app-text';
 import { Card } from '@/components/ui/card';
 import { friendlyError } from '@/lib/household';
 import { supabase } from '@/lib/supabase';
 
 export default function WelcomeScreen() {
+  const { showToast } = useToast();
   const [mode, setMode] = useState<'create' | 'join'>('create');
   const [householdName, setHouseholdName] = useState('Nuestro hogar');
   const [displayName, setDisplayName] = useState('');
@@ -18,17 +20,19 @@ export default function WelcomeScreen() {
 
   async function submit() {
     if (busy) return;
+    if (!displayName.trim()) showToast('Escribe tu nombre para el hogar.', 'error');
     if (!displayName.trim()) { setError('Escribe el nombre que verán en el hogar.'); return; }
     setBusy(true); setError('');
     const result = mode === 'create'
       ? await supabase.rpc('create_household', { p_name: householdName.trim() || 'Nuestro hogar', p_display_name: displayName.trim(), p_color: color })
       : await supabase.rpc('join_household', { p_code: inviteCode.trim().toUpperCase(), p_display_name: displayName.trim(), p_color: color });
-    if (result.error) { setBusy(false); setError(friendlyError(result.error)); return; }
+    if (result.error) { setBusy(false); const message = friendlyError(result.error); setError(message); showToast(message, 'error'); return; }
     if (mode === 'create') {
       const { error: goalError } = await supabase.from('budgets').update({ goal_amount: 90000 }).eq('household_id', result.data).eq('is_savings', true);
-      if (goalError) { setBusy(false); setError(`El hogar se creó, pero no se pudo guardar la meta del fondo: ${goalError.message}`); return; }
+      if (goalError) { setBusy(false); const message = `El hogar se creó, pero no se pudo guardar la meta del fondo: ${goalError.message}`; setError(message); showToast(message, 'error'); return; }
     }
     setBusy(false);
+    showToast(mode === 'create' ? 'Hogar creado' : 'Te uniste al hogar');
     router.replace('/');
   }
 

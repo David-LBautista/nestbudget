@@ -5,6 +5,7 @@ import { Modal, Platform, Pressable, ScrollView, TextInput, View, type TextInput
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { AppText } from '@/components/ui/app-text';
+import { ToastHost, useToast } from '@/components/toast-provider';
 import { formatCurrency } from '@/lib/household';
 import { shiftMonth, toMonthKey } from '@/lib/month';
 
@@ -42,6 +43,7 @@ function shortDate(date: Date) {
 
 export function AddIncomeSheet({ initialMonth, initial, onClose, onSave }: AddIncomeSheetProps) {
   const insets = useSafeAreaInsets();
+  const { showToast } = useToast();
   const initialDate = fromIso(initial?.received_on);
   const receivedMonth = toMonthKey(initialDate);
   const followingMonth = shiftMonth(receivedMonth, 1);
@@ -73,14 +75,16 @@ export function AddIncomeSheet({ initialMonth, initial, onClose, onSave }: AddIn
 
   async function save() {
     const value = Number(amount.replace(/,/g, '').replace('$', '').trim());
-    if (!Number.isFinite(value) || value <= 0) { setError('Escribe un monto mayor a cero.'); return; }
+    if (!Number.isFinite(value) || value <= 0) { const message = 'Escribe un monto mayor a cero.'; setError(message); showToast(message, 'error'); return; }
     setSaving(true);
     setError('');
     try {
       await onSave({ amount: value, source, received_on: toIso(date), month: targetMonth });
       onClose();
     } catch (saveError) {
-      setError(saveError instanceof Error ? saveError.message : 'No pudimos guardar el ingreso.');
+      const message = saveError instanceof Error ? saveError.message : 'No pudimos guardar el ingreso.';
+      setError(message);
+      showToast(message, 'error');
     } finally {
       setSaving(false);
     }
@@ -164,6 +168,7 @@ export function AddIncomeSheet({ initialMonth, initial, onClose, onSave }: AddIn
             </Pressable>
           </ScrollView>
         </View>
+        <ToastHost />
       </View>
     </Modal>
   );

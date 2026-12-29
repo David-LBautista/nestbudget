@@ -6,6 +6,7 @@ import { ActivityIndicator, Modal, Pressable, ScrollView, TextInput, View } from
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { BottomNavigation } from '@/components/bottom-navigation';
+import { ToastHost, useToast } from '@/components/toast-provider';
 import { Avatar } from '@/components/ui/avatar';
 import { SettingsGroup, SettingsRow } from '@/components/settings-row';
 import { AppText } from '@/components/ui/app-text';
@@ -22,6 +23,7 @@ const budgetColors = ['#EA580C', '#0D9488', '#7C3AED', '#2563EB', '#DB2777', '#1
 
 export default function SettingsScreen() {
   const insets = useSafeAreaInsets();
+  const { showToast } = useToast();
   const [members, setMembers] = useState<Member[]>([]);
   const [currentUserId, setCurrentUserId] = useState('');
   const [budgets, setBudgets] = useState<Budget[]>([]);
@@ -81,10 +83,12 @@ export default function SettingsScreen() {
 
   async function updateMember(patch: Partial<Pick<Member, 'display_name' | 'color'>>) {
     if (!currentMember) return;
-    const { error: updateError } = await supabase.from('household_members').update(patch)
-      .eq('household_id', currentMember.household_id).eq('user_id', currentMember.user_id);
-    if (updateError) { setError(friendlyError(updateError)); return; }
+    const { data, error: updateError } = await supabase.from('household_members').update(patch)
+      .eq('household_id', currentMember.household_id).eq('user_id', currentMember.user_id).select('user_id').maybeSingle();
+    if (updateError) { const message = friendlyError(updateError); setError(message); showToast(message, 'error'); return; }
+    if (!data) { const message = 'No se pudo guardar el perfil. Revisa que sigas dentro del hogar.'; setError(message); showToast(message, 'error'); return; }
     setMembers((items) => items.map((member) => member.user_id === currentMember.user_id ? { ...member, ...patch } : member));
+    showToast('Perfil actualizado');
   }
 
   async function saveProfileName(value: string) {
@@ -100,22 +104,23 @@ export default function SettingsScreen() {
   async function saveGoal(value: string) {
     if (!savingsBudget || savingGoal) return false;
     const normalizedAmount = value.replace(/[$,\s]/g, '').replace(',', '.');
-    if (!normalizedAmount) { setError('Ingresa el monto de la meta.'); return false; }
+    if (!normalizedAmount) { const message = 'Ingresa el monto de la meta.'; setError(message); showToast(message, 'error'); return false; }
     const amount = Number(normalizedAmount);
-    if (!Number.isFinite(amount) || amount < 0) { setError('La meta debe ser un monto de cero o mayor.'); return false; }
+    if (!Number.isFinite(amount) || amount < 0) { const message = 'La meta debe ser un monto de cero o mayor.'; setError(message); showToast(message, 'error'); return false; }
     setSavingGoal(true);
     setError('');
     try {
       const { data, error: updateError } = await supabase.from('budgets').update({ goal_amount: amount })
         .eq('id', savingsBudget.id).eq('household_id', householdId).select('id, goal_amount').maybeSingle();
-      if (updateError) { setError(friendlyError(updateError)); return false; }
-      if (!data) { setError('No se guardó la meta. Revisa que sigas dentro del hogar.'); return false; }
+      if (updateError) { const message = friendlyError(updateError); setError(message); showToast(message, 'error'); return false; }
+      if (!data) { const message = 'No se guardó la meta. Revisa que sigas dentro del hogar.'; setError(message); showToast(message, 'error'); return false; }
       const savedAmount = Number(data.goal_amount ?? amount);
       setBudgets((items) => items.map((budget) => budget.id === savingsBudget.id ? { ...budget, goal_amount: savedAmount } : budget));
       setGoalDraft(String(savedAmount));
+      showToast('Meta del fondo guardada');
       return true;
     } catch (saveError) {
-      setError(friendlyError(saveError));
+      const message = friendlyError(saveError); setError(message); showToast(message, 'error');
       return false;
     } finally {
       setSavingGoal(false);
@@ -127,28 +132,31 @@ export default function SettingsScreen() {
     try {
       await Clipboard.setStringAsync(inviteCode);
       setCopied(true);
+      showToast('Código de invitación copiado');
       setTimeout(() => setCopied(false), 1800);
-    } catch (copyError) { setError(friendlyError(copyError)); }
+    } catch (copyError) { const message = friendlyError(copyError); setError(message); showToast(message, 'error'); }
   }
 
   async function addBudget() {
     const { data, error: insertError } = await supabase.from('budgets')
       .insert({ household_id: householdId, name: 'Nuevo rubro', color: '#EA580C', sort_order: budgets.length + 1 })
       .select('id, name, color, archived, is_savings, goal_amount').single();
-    if (insertError) { setError(friendlyError(insertError)); return; }
+    if (insertError) { const message = friendlyError(insertError); setError(message); showToast(message, 'error'); return; }
     const addedBudget: Budget = { ...data, archived: data.archived ?? false, is_savings: data.is_savings ?? false };
     setBudgets((items) => [...items, addedBudget]);
     setBudgetNameDrafts((items) => ({ ...items, [addedBudget.id]: addedBudget.name }));
     setOpenBudgetId(addedBudget.id);
+    showToast('Rubro agregado');
   }
 
   async function updateBudget(budget: Budget, patch: Partial<Pick<Budget, 'name' | 'color' | 'archived'>>) {
     setError('');
     const { data, error: updateError } = await supabase.from('budgets').update(patch)
       .eq('id', budget.id).eq('household_id', householdId).select('id').maybeSingle();
-    if (updateError) { setError(friendlyError(updateError)); return false; }
-    if (!data) { setError('No se pudo guardar el rubro. Revisa que sigas dentro del hogar.'); return false; }
+    if (updateError) { const message = friendlyError(updateError); setError(message); showToast(message, 'error'); return false; }
+    if (!data) { const message = 'No se pudo guardar el rubro. Revisa que sigas dentro del hogar.'; setError(message); showToast(message, 'error'); return false; }
     setBudgets((items) => items.map((item) => item.id === budget.id ? { ...item, ...patch } : item));
+    showToast(patch.archived === true ? 'Rubro archivado' : patch.archived === false ? 'Rubro restaurado' : patch.color ? 'Color del rubro actualizado' : 'Rubro actualizado');
     return true;
   }
 
@@ -167,19 +175,22 @@ export default function SettingsScreen() {
       name: 'Nuevo concepto',
       sort_order: categories.filter((category) => category.budget_id === budget.id).length + 1,
     }).select('id, budget_id, name, is_recurring').single();
-    if (insertError) { setError(friendlyError(insertError)); return; }
+    if (insertError) { const message = friendlyError(insertError); setError(message); showToast(message, 'error'); return; }
     setCategories((items) => [...items, data]);
     setCategoryNameDrafts((items) => ({ ...items, [data.id]: data.name }));
     setOpenBudgetId(budget.id);
     setConfirmDeleteId(null);
+    showToast('Concepto agregado');
   }
 
   async function updateCategory(category: Category, patch: Partial<Pick<Category, 'name' | 'is_recurring'>>) {
     setError('');
-    const { error: updateError } = await supabase.from('budget_categories').update(patch)
-      .eq('id', category.id).eq('household_id', householdId);
-    if (updateError) { setError(friendlyError(updateError)); return false; }
+    const { data, error: updateError } = await supabase.from('budget_categories').update(patch)
+      .eq('id', category.id).eq('household_id', householdId).select('id').maybeSingle();
+    if (updateError) { const message = friendlyError(updateError); setError(message); showToast(message, 'error'); return false; }
+    if (!data) { const message = 'No se pudo guardar el concepto. Revisa que sigas dentro del hogar.'; setError(message); showToast(message, 'error'); return false; }
     setCategories((items) => items.map((item) => item.id === category.id ? { ...item, ...patch } : item));
+    showToast(patch.is_recurring === undefined ? 'Concepto actualizado' : 'Recurrencia actualizada');
     return true;
   }
 
@@ -194,9 +205,10 @@ export default function SettingsScreen() {
   async function deleteCategory(category: Category) {
     const { error: deleteError } = await supabase.from('budget_categories').delete()
       .eq('id', category.id).eq('household_id', householdId);
-    if (deleteError) { setError(friendlyError(deleteError)); return; }
+    if (deleteError) { const message = friendlyError(deleteError); setError(message); showToast(message, 'error'); return; }
     setCategories((items) => items.filter((item) => item.id !== category.id));
     setConfirmDeleteId(null);
+    showToast('Concepto eliminado');
   }
 
   async function toggleBudgetArchived(budget: Budget) {
@@ -208,7 +220,8 @@ export default function SettingsScreen() {
 
   async function signOut() {
     const { error: signOutError } = await supabase.auth.signOut();
-    if (signOutError) { setError(friendlyError(signOutError)); return; }
+    if (signOutError) { const message = friendlyError(signOutError); setError(message); showToast(message, 'error'); return; }
+    showToast('Sesión cerrada');
     router.replace('/login');
   }
 
@@ -364,6 +377,7 @@ export default function SettingsScreen() {
             {error ? <AppText accessibilityRole="alert" className="text-sm text-status-over">{error}</AppText> : null}
             {editor === 'goal' ? <Pressable disabled={savingGoal} onPress={() => void submitGoal()} className="items-center rounded-xl bg-summary-background py-3 disabled:opacity-50"><AppText className="text-sm font-semibold text-white">{savingGoal ? 'Guardando…' : 'Guardar meta'}</AppText></Pressable> : <Pressable onPress={() => setEditor(null)} className="items-center rounded-xl bg-summary-background py-3"><AppText className="text-sm font-semibold text-white">Listo</AppText></Pressable>}
           </Pressable>
+          <ToastHost />
         </Pressable>
       </Modal>
     </>

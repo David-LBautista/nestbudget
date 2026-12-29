@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, TextInput, View } from 'react-native';
 
 import { MonthSelector } from '@/components/month-selector';
+import { useToast } from '@/components/toast-provider';
 import { AppText } from '@/components/ui/app-text';
 import { Card } from '@/components/ui/card';
 import { currentMonthKey, normalizeMonthKey } from '@/lib/month';
@@ -26,6 +27,7 @@ function groupItems(items: PlanItem[]) {
 }
 
 export default function MonthlyPlanScreen() {
+  const { showToast } = useToast();
   const params = useLocalSearchParams<{ month?: string | string[] }>();
   const routeMonth = typeof params.month === 'string' ? params.month : undefined;
   const [month, setMonth] = useState(() => normalizeMonthKey(routeMonth ?? currentMonthKey()));
@@ -35,9 +37,11 @@ export default function MonthlyPlanScreen() {
   const [savingId, setSavingId] = useState<string | null>(null);
   const [reload, setReload] = useState(0);
 
+  // eslint-disable-next-line react-hooks/set-state-in-effect
   useEffect(() => { setMonth(normalizeMonthKey(routeMonth ?? currentMonthKey())); }, [routeMonth]);
   useEffect(() => {
     let active = true;
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     setScreen({ status: 'loading' }); setDrafts({}); setErrors({});
     async function load() {
       try {
@@ -67,7 +71,7 @@ export default function MonthlyPlanScreen() {
   async function saveItem(item: PlanItem, includeFuture: boolean) {
     if (screen.status !== 'ready' || savingId) return;
     const raw = (drafts[item.id] ?? String(item.planned_amount)).trim().replace(',', '.');
-    if (!/^\d+(\.\d{0,2})?$/.test(raw)) { setErrors((current) => ({ ...current, [item.id]: 'Escribe un monto válido, por ejemplo 4,500.' })); return; }
+    if (!/^\d+(\.\d{0,2})?$/.test(raw)) { const message = 'Escribe un monto válido, por ejemplo 4,500.'; setErrors((current) => ({ ...current, [item.id]: message })); showToast(message, 'error'); return; }
     setSavingId(item.id); setErrors((current) => ({ ...current, [item.id]: '' }));
     try {
       const base = supabase.from('monthly_plans').update({ planned_amount: Number(raw), updated_at: new Date().toISOString() }).eq('household_id', screen.householdId).eq('category_id', item.category_id);
@@ -87,7 +91,8 @@ export default function MonthlyPlanScreen() {
         return { ...current, items, summary };
       });
       setDrafts((current) => { const next = { ...current }; delete next[item.id]; return next; });
-    } catch (error) { setErrors((current) => ({ ...current, [item.id]: friendlyError(error) })); }
+      showToast(includeFuture ? 'Plan actualizado para este mes y los siguientes' : 'Plan del mes actualizado');
+    } catch (error) { const message = friendlyError(error); setErrors((current) => ({ ...current, [item.id]: message })); showToast(message, 'error'); }
     finally { setSavingId(null); }
   }
 

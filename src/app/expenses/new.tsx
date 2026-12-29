@@ -7,6 +7,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { AppText } from '@/components/ui/app-text';
 import { Card } from '@/components/ui/card';
+import { useToast } from '@/components/toast-provider';
 import { friendlyError, formatCurrency, getHouseholdContext, localDateKey, monthRange } from '@/lib/household';
 import { currentMonthKey } from '@/lib/month';
 import { supabase } from '@/lib/supabase';
@@ -60,6 +61,7 @@ function dateLabel(value: string) {
 }
 
 export default function NewExpenseScreen() {
+  const { showToast } = useToast();
   const insets = useSafeAreaInsets();
   const params = useLocalSearchParams<{ budgetId?: string | string[]; categoryId?: string | string[] }>();
   const routeBudgetId = typeof params.budgetId === 'string' ? params.budgetId : undefined;
@@ -145,21 +147,27 @@ export default function NewExpenseScreen() {
     if (!data || saving) return;
     const cleanAmount = amount.replace(/,/g, '').trim();
     const numericAmount = Number(cleanAmount);
-    if (!/^\d+(\.\d{0,2})?$/.test(cleanAmount) || numericAmount <= 0) { setError('Escribe un monto mayor a cero.'); return; }
-    if (!budgetId) { setError('Selecciona un rubro.'); return; }
-    if (!categoryId) { setError('Selecciona un concepto.'); return; }
+    if (!/^\d+(\.\d{0,2})?$/.test(cleanAmount) || numericAmount <= 0) { const message = 'Escribe un monto mayor a cero.'; setError(message); showToast(message, 'error'); return; }
+    if (!budgetId) { const message = 'Selecciona un rubro.'; setError(message); showToast(message, 'error'); return; }
+    if (!categoryId) { const message = 'Selecciona un concepto.'; setError(message); showToast(message, 'error'); return; }
     setError('');
     setSaving(true);
-    const { error: insertError } = await supabase.from('expenses').insert({
-      household_id: data.householdId,
-      budget_id: budgetId,
-      category_id: categoryId,
-      amount: numericAmount,
-      description: description.trim() || null,
-      spent_on: spentOn,
-    });
-    setSaving(false);
-    if (insertError) { setError(friendlyError(insertError)); return; }
+    try {
+      const { error: insertError } = await supabase.from('expenses').insert({
+        household_id: data.householdId,
+        budget_id: budgetId,
+        category_id: categoryId,
+        amount: numericAmount,
+        description: description.trim() || null,
+        spent_on: spentOn,
+      }).select('id').single();
+      if (insertError) throw insertError;
+      showToast('Gasto guardado');
+    } catch (saveError) {
+      const message = friendlyError(saveError); setError(message); showToast(message, 'error'); return;
+    } finally {
+      setSaving(false);
+    }
     router.back();
   }
 

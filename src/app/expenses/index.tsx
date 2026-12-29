@@ -6,6 +6,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { BottomNavigation } from '@/components/bottom-navigation';
 import { MonthSelector } from '@/components/month-selector';
+import { useToast } from '@/components/toast-provider';
 import { AppText } from '@/components/ui/app-text';
 import { Card } from '@/components/ui/card';
 import { IconButton } from '@/components/ui/icon-button';
@@ -46,6 +47,7 @@ function groupByDay(expenses: ExpenseRow[]): ExpenseSection[] {
 
 export default function ExpensesScreen() {
   const insets = useSafeAreaInsets();
+  const { showToast } = useToast();
   const [month, setMonth] = useState(currentMonthKey());
   const [state, setState] = useState<ScreenState>({ status: 'loading' });
   const [reload, setReload] = useState(0);
@@ -97,21 +99,31 @@ export default function ExpensesScreen() {
   async function saveEdit(expense: ExpenseRow) {
     if (state.status !== 'ready') return;
     const amount = Number(draft.amount.replace(',', '.'));
-    if (!Number.isFinite(amount) || amount <= 0) { setError('Escribe un monto mayor a cero.'); return; }
+    if (!Number.isFinite(amount) || amount <= 0) { const message = 'Escribe un monto mayor a cero.'; setError(message); showToast(message, 'error'); return; }
     setError(''); setBusyId(expense.id);
-    const { error: updateError } = await supabase.from('expenses').update({ amount, description: draft.description.trim() || null }).eq('id', expense.id).eq('user_id', state.ownId);
-    setBusyId(null);
-    if (updateError) { setError(friendlyError(updateError)); return; }
-    setEditingId(null); setReload((value) => value + 1);
+    try {
+      const { data, error: updateError } = await supabase.from('expenses').update({ amount, description: draft.description.trim() || null }).eq('id', expense.id).eq('user_id', state.ownId).select('id').maybeSingle();
+      if (updateError) throw updateError;
+      if (!data) throw new Error('No encontramos el gasto para actualizarlo.');
+      setEditingId(null); setReload((value) => value + 1);
+      showToast('Gasto actualizado');
+    } catch (updateError) {
+      const message = friendlyError(updateError); setError(message); showToast(message, 'error');
+    } finally { setBusyId(null); }
   }
 
   async function deleteExpense(expense: ExpenseRow) {
     if (state.status !== 'ready') return;
     setBusyId(expense.id); setError('');
-    const { error: deleteError } = await supabase.from('expenses').delete().eq('id', expense.id).eq('user_id', state.ownId);
-    setBusyId(null);
-    if (deleteError) { setError(friendlyError(deleteError)); return; }
-    setDeleteId(null); setReload((value) => value + 1);
+    try {
+      const { data, error: deleteError } = await supabase.from('expenses').delete().eq('id', expense.id).eq('user_id', state.ownId).select('id').maybeSingle();
+      if (deleteError) throw deleteError;
+      if (!data) throw new Error('No encontramos el gasto para eliminarlo.');
+      setDeleteId(null); setReload((value) => value + 1);
+      showToast('Gasto eliminado');
+    } catch (deleteError) {
+      const message = friendlyError(deleteError); setError(message); showToast(message, 'error');
+    } finally { setBusyId(null); }
   }
 
   const listHeader = (
