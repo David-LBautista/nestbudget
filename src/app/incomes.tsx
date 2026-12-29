@@ -1,8 +1,9 @@
 import { Stack } from 'expo-router';
-import { Image } from 'expo-image';
 import { useEffect, useState } from 'react';
-import { ActivityIndicator, Pressable, ScrollView, TextInput, View } from 'react-native';
+import { ActivityIndicator, Pressable, ScrollView, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { AddIncomeSheet, type ExistingIncome, type IncomeValue } from '@/components/add-income-sheet';
 import { BottomNavigation } from '@/components/bottom-navigation';
 import { MonthSelector } from '@/components/month-selector';
 import { AppText } from '@/components/ui/app-text';
@@ -12,22 +13,19 @@ import { getMonthLabel, suggestedIncomeMonth } from '@/lib/month';
 import { supabase } from '@/lib/supabase';
 
 type Member = { user_id: string; display_name: string; color: string };
-type Income = { id: string; user_id: string; amount: number | string; source: string | null; received_on: string | null; month: string };
-type IncomeDraft = { source: string; amount: string; receivedOn: string; month: string };
+type Income = ExistingIncome & { id: string; user_id: string };
 
 export default function IncomesScreen() {
+  const insets = useSafeAreaInsets();
   const [month, setMonth] = useState(() => suggestedIncomeMonth(localDateKey()));
   const [members, setMembers] = useState<Member[]>([]);
   const [incomes, setIncomes] = useState<Income[]>([]);
   const [carryover, setCarryover] = useState(0);
   const [ownId, setOwnId] = useState('');
   const [householdId, setHouseholdId] = useState('');
-  const [drafts, setDrafts] = useState<Record<string, IncomeDraft>>({});
-  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editingIncome, setEditingIncome] = useState<Income | null>(null);
+  const [sheetOpen, setSheetOpen] = useState(false);
   const [deleteId, setDeleteId] = useState<string | null>(null);
-  const [newSource, setNewSource] = useState('');
-  const [newAmount, setNewAmount] = useState('');
-  const [receivedOn, setReceivedOn] = useState(localDateKey());
   const [state, setState] = useState<'loading' | 'empty' | 'ready' | 'error'>('loading');
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
@@ -49,82 +47,123 @@ export default function IncomesScreen() {
         if (incomesResult.error) throw incomesResult.error;
         if (summaryResult.error) throw summaryResult.error;
         if (!active) return;
-        setMembers(membersResult.data ?? []); setIncomes(incomesResult.data ?? []); setCarryover(Number(summaryResult.data?.[0]?.carryover ?? 0)); setOwnId(context.userId); setHouseholdId(context.householdId); setState('ready');
-      } catch (loadError) { if (active) { setError(friendlyError(loadError)); setState('error'); } }
+        setMembers(membersResult.data ?? []);
+        setIncomes(incomesResult.data ?? []);
+        setCarryover(Number(summaryResult.data?.[0]?.carryover ?? 0));
+        setOwnId(context.userId);
+        setHouseholdId(context.householdId);
+        setState('ready');
+      } catch (loadError) {
+        if (active) { setError(friendlyError(loadError)); setState('error'); }
+      }
     }
     void load();
     return () => { active = false; };
   }, [month, reload]);
 
   const total = incomes.reduce((sum, income) => sum + Number(income.amount), 0);
+  const available = carryover + total;
   const totals = new Map<string, number>();
   incomes.forEach((income) => totals.set(income.user_id, (totals.get(income.user_id) ?? 0) + Number(income.amount)));
+  const earningMembers = members.filter((member) => (totals.get(member.user_id) ?? 0) > 0);
 
-  async function updateIncome(income: Income) {
-    const draft = drafts[income.id];
-    if (!draft) return;
-    const amount = Number(draft.amount.replace(',', '.'));
-    if (!Number.isFinite(amount) || amount < 0) { setError('Escribe un monto válido.'); return; }
-    if (!/^\d{4}-\d{2}-01$/.test(draft.month)) { setError('El mes debe tener formato AAAA-MM-01.'); return; }
-    setSaving(true); setError('');
-    const { error: updateError } = await supabase.from('monthly_incomes').update({ amount, source: draft.source.trim() || null, received_on: draft.receivedOn || null, month: draft.month }).eq('id', income.id).eq('user_id', ownId);
-    setSaving(false);
-    if (updateError) { setError(friendlyError(updateError)); return; }
-    setDrafts((current) => { const next = { ...current }; delete next[income.id]; return next; });
-    setEditingId(null); setReload((value) => value + 1);
-  }
-
-  async function addIncome() {
-    const amount = Number(newAmount.replace(',', '.'));
-    if (!Number.isFinite(amount) || amount <= 0) { setError('Escribe un monto mayor a cero.'); return; }
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(receivedOn)) { setError('La fecha recibida debe tener formato AAAA-MM-DD.'); return; }
-    setSaving(true); setError('');
-    const { error: insertError } = await supabase.from('monthly_incomes').insert({ household_id: householdId, user_id: ownId, month, amount, source: newSource.trim() || null, received_on: receivedOn });
-    setSaving(false);
-    if (insertError) { setError(friendlyError(insertError)); return; }
-    setNewAmount(''); setNewSource(''); setReload((value) => value + 1);
+  async function saveIncome(value: IncomeValue) {
+    setSaving(true);
+    setError('');
+    try {
+      const result = editingIncome
+        ? await supabase.from('monthly_incomes').update({ amount: value.amount, source: value.source, received_on: value.received_on, month: value.month }).eq('id', editingIncome.id).eq('user_id', ownId)
+        : await supabase.from('monthly_incomes').insert({ household_id: householdId, user_id: ownId, ...value });
+      if (result.error) throw new Error(friendlyError(result.error));
+      setEditingIncome(null);
+      if (value.month === month) setReload((current) => current + 1);
+      else setMonth(value.month);
+    } finally {
+      setSaving(false);
+    }
   }
 
   async function deleteIncome(id: string) {
     setSaving(true);
+    setError('');
     const { error: deleteError } = await supabase.from('monthly_incomes').delete().eq('id', id).eq('user_id', ownId);
     setSaving(false);
     if (deleteError) { setError(friendlyError(deleteError)); return; }
     setDeleteId(null); setReload((value) => value + 1);
   }
 
-  return <><Stack.Screen options={{ headerShown: false }} /><View className="flex-1 bg-app-background"><ScrollView contentInsetAdjustmentBehavior="automatic" keyboardShouldPersistTaps="handled" contentContainerStyle={{ gap: 14, paddingHorizontal: 18, paddingTop: 8, paddingBottom: 24 }}>
-    <MonthSelector month={month} onMonthChange={setMonth} />
-    <View className="h-[104px] w-full items-center justify-center overflow-hidden rounded-3xl bg-app-surface">
-      <Image
-        source={require('@/public/income.svg')}
-        contentFit="contain"
-        accessibilityLabel="Ilustración de ingresos"
-        style={{ width: '76%', height: '88%' }}
-      />
+  function openAddSheet() {
+    setEditingIncome(null);
+    setError('');
+    setSheetOpen(true);
+  }
+
+  function shortReceivedDate(value: string | null) {
+    if (!value) return 'sin fecha';
+    const [year, monthNumber, day] = value.split('-').map(Number);
+    return new Intl.DateTimeFormat('es-MX', { day: 'numeric', month: 'short' }).format(new Date(year, monthNumber - 1, day, 12));
+  }
+
+  return <>
+    <Stack.Screen options={{ headerShown: false }} />
+    <View className="flex-1 bg-app-background">
+      <ScrollView
+        contentInsetAdjustmentBehavior="never"
+        keyboardShouldPersistTaps="handled"
+        contentContainerStyle={{ gap: 14, paddingHorizontal: 18, paddingTop: insets.top + 12, paddingBottom: 24 }}
+      >
+        <AppText className="text-2xl font-bold text-app-ink">Ingresos</AppText>
+        <MonthSelector month={month} onMonthChange={setMonth} />
+
+        {state === 'loading' && <Card className="items-center gap-3 rounded-3xl bg-app-surface p-8"><ActivityIndicator color="#18181b" /><AppText className="text-sm text-app-muted">Cargando ingresos…</AppText></Card>}
+        {state === 'empty' && <Card className="rounded-3xl bg-app-surface p-4"><AppText className="text-sm text-app-muted">Inicia sesión y configura tu hogar para ver los ingresos.</AppText></Card>}
+        {state === 'error' && <Card className="rounded-3xl bg-app-surface p-4"><AppText className="text-sm text-status-over">{error}</AppText><Pressable onPress={() => setReload((value) => value + 1)}><AppText className="mt-2 font-semibold text-app-ink">Reintentar</AppText></Pressable></Card>}
+
+        {state === 'ready' && <>
+          <Card className="gap-3 rounded-3xl bg-summary-background p-5">
+            <AppText className="text-sm text-summary-muted">Disponible para {getMonthLabel(month).split(' de ')[0].toLowerCase()}</AppText>
+            <AppText className="text-3xl font-bold text-white">{formatCurrency(available)}</AppText>
+            {earningMembers.length > 1 && <>
+              <View className="h-2 flex-row overflow-hidden rounded-full bg-[#3f3f46]">
+                {earningMembers.map((member) => <View key={member.user_id} style={{ width: `${total ? (totals.get(member.user_id) ?? 0) / total * 100 : 0}%`, backgroundColor: member.color }} />)}
+              </View>
+              <View className="flex-row justify-between gap-3">
+                {earningMembers.map((member) => <AppText key={member.user_id} className="text-xs text-summary-muted">{member.display_name} · {Math.round((totals.get(member.user_id) ?? 0) / total * 100)}%</AppText>)}
+              </View>
+            </>}
+            <View className="flex-row justify-between border-t border-[#3f3f46] pt-2"><AppText className="text-xs text-summary-muted">Saldo anterior</AppText><AppText className="text-xs font-semibold text-white">{formatCurrency(carryover)}</AppText></View>
+            <View className="flex-row justify-between"><AppText className="text-xs text-summary-muted">Ingresos del mes</AppText><AppText className="text-xs font-semibold text-white">{formatCurrency(total)}</AppText></View>
+          </Card>
+
+          {members.map((member) => {
+            const mine = member.user_id === ownId;
+            const entries = incomes.filter((income) => income.user_id === member.user_id);
+            return <Card key={member.user_id} className="gap-3 rounded-3xl bg-app-surface p-4">
+              <View className="flex-row items-center gap-3">
+                <View className="h-10 w-10 items-center justify-center rounded-full" style={{ backgroundColor: member.color }}><AppText className="font-semibold text-white">{member.display_name.slice(0, 1).toUpperCase()}</AppText></View>
+                <AppText className="min-w-0 flex-1 text-sm font-semibold text-app-ink">{member.display_name}{mine ? ' (tú)' : ''}</AppText>
+                <AppText className="text-sm font-bold text-app-ink">{formatCurrency(totals.get(member.user_id) ?? 0)}</AppText>
+              </View>
+              {entries.map((income) => <View key={income.id} className="gap-2 border-t border-app-divider pt-3">
+                <View className="flex-row items-center justify-between gap-3"><AppText className="min-w-0 flex-1 text-sm font-medium text-app-ink">{income.source || 'Ingreso'} · llegó {shortReceivedDate(income.received_on)}</AppText><AppText className="text-sm font-semibold text-app-ink">{formatCurrency(income.amount)}</AppText></View>
+                {mine && deleteId !== income.id && <View className="flex-row justify-end gap-4"><Pressable onPress={() => { setError(''); setDeleteId(income.id); }}><AppText className="text-xs text-status-over">Eliminar</AppText></Pressable><Pressable onPress={() => { setEditingIncome(income); setSheetOpen(true); setError(''); }}><AppText className="text-xs font-medium text-app-muted">Editar</AppText></Pressable></View>}
+                {mine && deleteId === income.id && <View className="flex-row items-center justify-end gap-3"><AppText className="mr-auto text-xs text-app-muted">¿Eliminar este ingreso?</AppText><Pressable onPress={() => setDeleteId(null)}><AppText className="text-xs text-app-muted">Cancelar</AppText></Pressable><Pressable disabled={saving} onPress={() => void deleteIncome(income.id)}><AppText className="text-xs font-semibold text-status-over">{saving ? 'Eliminando…' : 'Confirmar'}</AppText></Pressable></View>}
+              </View>)}
+              {entries.length === 0 && <AppText className="border-t border-app-divider pt-3 text-xs text-app-muted">Aún no registra ingresos.</AppText>}
+              {mine && <Pressable onPress={openAddSheet} className="items-center rounded-xl border border-dashed border-app-divider py-2.5"><AppText className="text-sm font-semibold text-app-ink">+ Agregar ingreso</AppText></Pressable>}
+            </Card>;
+          })}
+          {error !== '' && <AppText accessibilityRole="alert" className="text-sm text-status-over">{error}</AppText>}
+        </>}
+      </ScrollView>
+      <BottomNavigation />
+      {sheetOpen && <AddIncomeSheet
+        key={editingIncome?.id ?? 'new-income'}
+        initialMonth={month}
+        initial={editingIncome ?? undefined}
+        onClose={() => { setSheetOpen(false); setEditingIncome(null); }}
+        onSave={saveIncome}
+      />}
     </View>
-    <Card className="gap-3 rounded-3xl bg-app-surface p-4"><AppText className="text-xs text-app-muted">Ingresos que cubren {getMonthLabel(month)}</AppText><AppText className="text-3xl font-bold text-app-ink">{formatCurrency(total)}</AppText><View className="h-2 flex-row overflow-hidden rounded-full bg-app-background">{members.map((member) => <View key={member.user_id} style={{ width: `${total ? (totals.get(member.user_id) ?? 0) / total * 100 : 0}%`, backgroundColor: member.color }} />)}</View><View className="flex-row justify-between">{members.map((member) => <AppText key={member.user_id} className="text-xs text-app-muted">{member.display_name} · {total ? Math.round((totals.get(member.user_id) ?? 0) / total * 100) : 0}%</AppText>)}</View><View className="flex-row justify-between border-t border-app-divider pt-2"><AppText className="text-xs text-app-muted">Saldo anterior {formatCurrency(carryover)}</AppText><AppText className="text-xs font-semibold text-app-ink">Disponible {formatCurrency(carryover + total)}</AppText></View></Card>
-    {state === 'loading' && <Card className="items-center gap-3 rounded-3xl bg-app-surface p-8"><ActivityIndicator color="#18181b" /><AppText className="text-sm text-app-muted">Cargando ingresos…</AppText></Card>}
-    {state === 'empty' && <Card className="rounded-3xl bg-app-surface p-4"><AppText className="text-sm text-app-muted">Inicia sesión y configura tu hogar para ver los ingresos.</AppText></Card>}
-    {state === 'error' && <Card className="rounded-3xl bg-app-surface p-4"><AppText className="text-sm text-status-over">{error}</AppText><Pressable onPress={() => setReload((value) => value + 1)}><AppText className="mt-2 font-semibold text-app-ink">Reintentar</AppText></Pressable></Card>}
-    {state === 'ready' && members.map((member) => {
-      const mine = member.user_id === ownId;
-      const entries = incomes.filter((income) => income.user_id === member.user_id);
-      return <Card key={member.user_id} className="gap-3 rounded-3xl bg-app-surface p-4"><View className="flex-row items-center gap-3"><View className="h-10 w-10 items-center justify-center rounded-full" style={{ backgroundColor: member.color }}><AppText className="font-semibold text-white">{member.display_name.slice(0, 1)}</AppText></View><AppText className="flex-1 text-sm font-semibold text-app-ink">{member.display_name}{mine ? ' (tú)' : ''}</AppText><AppText className="text-sm font-bold text-app-ink">{formatCurrency(totals.get(member.user_id) ?? 0)}</AppText></View>
-        {entries.map((income) => {
-          const draft = drafts[income.id];
-          const editing = editingId === income.id;
-          const deleting = deleteId === income.id;
-          return <View key={income.id} className="gap-2 border-t border-app-divider pt-3"><View className="flex-row items-center justify-between"><AppText className="text-sm font-medium text-app-ink">{income.source || 'Ingreso'}</AppText><AppText className="text-sm font-semibold text-app-ink">{formatCurrency(income.amount)}</AppText></View><AppText className="text-xs text-app-muted">Recibido {income.received_on ?? 'sin fecha registrada'} · cubre {getMonthLabel(income.month)}</AppText>
-            {mine && !editing && !deleting && <View className="flex-row justify-end gap-4"><Pressable onPress={() => { setError(''); setDeleteId(income.id); }}><AppText className="text-xs text-status-over">Eliminar</AppText></Pressable><Pressable onPress={() => { setEditingId(income.id); setDrafts((current) => ({ ...current, [income.id]: { source: income.source ?? '', amount: String(income.amount), receivedOn: income.received_on ?? '', month: income.month } })); }}><AppText className="text-xs font-medium text-app-muted">Editar</AppText></Pressable></View>}
-            {mine && editing && draft && <View className="gap-2"><TextInput accessibilityLabel="Origen del ingreso" className="rounded-xl bg-app-background px-3 py-2.5 text-sm text-app-ink" onChangeText={(source) => setDrafts((current) => ({ ...current, [income.id]: { ...draft, source } }))} placeholder="Origen" value={draft.source} /><TextInput accessibilityLabel="Monto del ingreso" className="rounded-xl bg-app-background px-3 py-2.5 text-sm text-app-ink" keyboardType="decimal-pad" onChangeText={(amount) => setDrafts((current) => ({ ...current, [income.id]: { ...draft, amount } }))} value={draft.amount} /><TextInput accessibilityLabel="Fecha recibida" className="rounded-xl bg-app-background px-3 py-2.5 text-sm text-app-ink" onChangeText={(receivedOn) => setDrafts((current) => ({ ...current, [income.id]: { ...draft, receivedOn } }))} placeholder="Recibido · AAAA-MM-DD" value={draft.receivedOn} /><TextInput accessibilityLabel="Mes que cubre este ingreso" className="rounded-xl bg-app-background px-3 py-2.5 text-sm text-app-ink" onChangeText={(targetMonth) => setDrafts((current) => ({ ...current, [income.id]: { ...draft, month: targetMonth } }))} placeholder="Cubre · AAAA-MM-01" value={draft.month} /><View className="flex-row justify-end gap-2"><Pressable onPress={() => setEditingId(null)} className="rounded-xl border border-app-divider px-3 py-2"><AppText className="text-xs text-app-muted">Cancelar</AppText></Pressable><Pressable disabled={saving} onPress={() => void updateIncome(income)} className="rounded-xl bg-summary-background px-3 py-2"><AppText className="text-xs font-semibold text-white">{saving ? 'Guardando…' : 'Guardar'}</AppText></Pressable></View></View>}
-            {mine && deleting && <View className="flex-row items-center justify-end gap-2"><AppText className="mr-auto text-xs text-app-muted">¿Eliminar este ingreso?</AppText><Pressable onPress={() => setDeleteId(null)}><AppText className="text-xs text-app-muted">Cancelar</AppText></Pressable><Pressable disabled={saving} onPress={() => void deleteIncome(income.id)}><AppText className="text-xs font-semibold text-status-over">Confirmar</AppText></Pressable></View>}
-          </View>;
-        })}
-        {entries.length === 0 && <AppText className="text-xs text-app-muted">Sin ingresos registrados este mes.</AppText>}
-      </Card>;
-    })}
-    {state === 'ready' && <Card className="gap-3 rounded-3xl bg-app-surface p-4"><AppText className="font-semibold text-app-ink">Agregar ingreso para {getMonthLabel(month)}</AppText><TextInput accessibilityLabel="Origen del ingreso nuevo" className="rounded-xl bg-app-background px-3 py-3 text-sm text-app-ink" onChangeText={setNewSource} placeholder="Nómina, compensación, vales…" value={newSource} /><TextInput accessibilityLabel="Monto del ingreso nuevo" className="rounded-xl bg-app-background px-3 py-3 text-sm text-app-ink" keyboardType="decimal-pad" onChangeText={setNewAmount} placeholder="Monto" value={newAmount} /><AppText className="text-xs font-medium text-app-muted">Fecha en que llegó</AppText><TextInput accessibilityLabel="Fecha recibida del ingreso nuevo" className="rounded-xl bg-app-background px-3 py-3 text-sm text-app-ink" onChangeText={(value) => { setReceivedOn(value); if (/^\d{4}-\d{2}-\d{2}$/.test(value)) setMonth(suggestedIncomeMonth(value)); }} placeholder="AAAA-MM-DD" value={receivedOn} /><AppText className="text-xs text-app-muted">Mes que cubrirá: {getMonthLabel(month)}. Los ingresos recibidos desde el día 25 sugieren el mes siguiente; puedes cambiarlo arriba.</AppText><Pressable disabled={saving} onPress={() => void addIncome()} className="items-center rounded-xl bg-summary-background px-4 py-3"><AppText className="text-sm font-semibold text-white">{saving ? 'Guardando…' : '+ Agregar ingreso'}</AppText></Pressable></Card>}
-    {error !== '' && state === 'ready' && <AppText accessibilityRole="alert" className="text-sm text-status-over">{error}</AppText>}
-  </ScrollView><BottomNavigation /></View></>;
+  </>;
 }
