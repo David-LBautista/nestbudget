@@ -117,13 +117,13 @@ export default function Index() {
     <>
       <Stack.Screen options={{ headerShown: false }} />
       <View className="flex-1 bg-app-background">
-        <ScrollView className="flex-1" contentInsetAdjustmentBehavior="never" contentContainerStyle={{ gap: 16, paddingHorizontal: 18, paddingBottom: 120, paddingTop: Math.max(insets.top, 16) + 12 }}>
-          <HomeHeader
+        <ScrollView className="flex-1" contentInsetAdjustmentBehavior="never" contentContainerStyle={{ gap: 16, paddingHorizontal: 18, paddingBottom: state.status === 'no-household' ? 24 : 120, paddingTop: state.status === 'no-household' ? Math.max(insets.top, 16) + 12 : Math.max(insets.top, 16) + 12, flexGrow: state.status === 'no-household' ? 1 : undefined, justifyContent: state.status === 'no-household' ? 'center' : undefined }}>
+          {state.status !== 'no-household' && <HomeHeader
             name={currentMemberName}
             members={data?.members ?? []}
             month={month}
             onMonthChange={setMonth}
-          />
+          />}
 
           {state.status === 'loading' && <Card className="items-center gap-3 rounded-3xl bg-app-surface p-8"><ActivityIndicator color="#18181b" /><AppText className="text-sm text-app-muted">Cargando el resumen del mes…</AppText></Card>}
           {state.status === 'error' && <Card className="gap-3 rounded-3xl bg-app-surface p-4"><AppText className="font-semibold text-app-ink">No pudimos cargar el resumen</AppText><AppText className="text-sm text-app-muted">{state.message}</AppText><Pressable onPress={() => void load()} className="self-start rounded-xl bg-summary-background px-4 py-2.5"><AppText className="text-sm font-semibold text-white">Reintentar</AppText></Pressable></Card>}
@@ -181,7 +181,7 @@ export default function Index() {
             })}</View>
           </>}
         </ScrollView>
-        <BottomNavigation />
+        {state.status !== 'no-household' && <BottomNavigation />}
       </View>
     </>
   );
