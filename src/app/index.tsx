@@ -108,9 +108,9 @@ export default function Index() {
 
   return (
     <>
-      <Stack.Screen options={{ title: 'Inicio del mes', headerTitleStyle: { color: '#52525b', fontSize: 14, fontFamily: 'Inter', fontWeight: '500' } }} />
+      <Stack.Screen options={{ headerShown: false }} />
       <View className="flex-1 bg-app-background">
-        <ScrollView className="flex-1" contentInsetAdjustmentBehavior="automatic" contentContainerStyle={{ gap: 16, paddingHorizontal: 18, paddingBottom: 24 }}>
+        <ScrollView className="flex-1" contentInsetAdjustmentBehavior="automatic" contentContainerStyle={{ gap: 16, paddingHorizontal: 18, paddingBottom: 24, paddingTop: 8 }}>
           <View className="flex-row items-center justify-between">
             <MonthSelector month={month} onMonthChange={setMonth} />
             <View className="flex-row items-center pt-2">
