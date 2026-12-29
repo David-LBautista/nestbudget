@@ -1,4 +1,5 @@
 import { Stack, router } from 'expo-router';
+import { Image } from 'expo-image';
 import { useEffect, useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, TextInput, View, type TextInputEndEditingEvent } from 'react-native';
 
@@ -112,6 +113,14 @@ export default function SettingsScreen() {
   async function signOut() { await supabase.auth.signOut(); router.replace('/login'); }
 
   return <><Stack.Screen options={{ title: 'Ajustes' }} /><View className="flex-1 bg-app-background"><ScrollView contentInsetAdjustmentBehavior="automatic" keyboardShouldPersistTaps="handled" contentContainerStyle={{ gap: 14, paddingHorizontal: 18, paddingTop: 8, paddingBottom: 24 }}>
+    <View className="h-[104px] w-full items-center justify-center overflow-hidden rounded-3xl bg-app-surface">
+      <Image
+        source={require('@/public/settings.svg')}
+        contentFit="contain"
+        accessibilityLabel="Ilustración de configuración"
+        style={{ width: '76%', height: '88%' }}
+      />
+    </View>
     {state === 'loading' && <Card className="items-center gap-3 rounded-3xl bg-app-surface p-8"><ActivityIndicator color="#18181b" /><AppText className="text-sm text-app-muted">Cargando ajustes…</AppText></Card>}
     {state === 'empty' && <Card className="gap-3 rounded-3xl bg-app-surface p-4"><AppText className="font-semibold text-app-ink">Inicia sesión para configurar tu hogar</AppText><Pressable onPress={() => router.push('/login')} className="self-start rounded-xl bg-summary-background px-4 py-3"><AppText className="font-semibold text-white">Iniciar sesión</AppText></Pressable></Card>}
     {state === 'error' && <Card className="gap-3 rounded-3xl bg-app-surface p-4"><AppText className="text-sm text-status-over">{error}</AppText><Pressable onPress={() => setReload((value) => value + 1)}><AppText className="font-semibold text-app-ink">Reintentar</AppText></Pressable></Card>}
