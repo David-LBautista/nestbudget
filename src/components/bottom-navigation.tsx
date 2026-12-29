@@ -14,7 +14,7 @@ const items = [
   {
     label: 'Gastos',
     symbol: { ios: 'list.bullet', android: 'receipt_long', web: 'receipt_long' },
-    href: '/expenses/index',
+    href: '/expenses',
   },
   {
     label: 'Ingresos',
