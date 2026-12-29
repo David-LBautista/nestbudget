@@ -27,6 +27,7 @@ export default function IncomesScreen() {
   const [householdId, setHouseholdId] = useState('');
   const [editingIncome, setEditingIncome] = useState<Income | null>(null);
   const [sheetOpen, setSheetOpen] = useState(false);
+  const [sheetSession, setSheetSession] = useState(0);
   const [deleteId, setDeleteId] = useState<string | null>(null);
   const [state, setState] = useState<'loading' | 'empty' | 'ready' | 'error'>('loading');
   const [error, setError] = useState('');
@@ -108,6 +109,7 @@ export default function IncomesScreen() {
 
   function openAddSheet() {
     setEditingIncome(null);
+    setSheetSession((session) => session + 1);
     setError('');
     setSheetOpen(true);
   }
@@ -160,7 +162,7 @@ export default function IncomesScreen() {
               </View>
               {entries.map((income) => <View key={income.id} className="gap-2 border-t border-app-divider pt-3">
                 <View className="flex-row items-center justify-between gap-3"><AppText className="min-w-0 flex-1 text-sm font-medium text-app-ink">{income.source || 'Ingreso'} · llegó {shortReceivedDate(income.received_on)}</AppText><AppText className="text-sm font-semibold text-app-ink">{formatCurrency(income.amount)}</AppText></View>
-                {mine && deleteId !== income.id && <View className="flex-row justify-end gap-4"><Pressable onPress={() => { setError(''); setDeleteId(income.id); }}><AppText className="text-xs text-status-over">Eliminar</AppText></Pressable><Pressable onPress={() => { setEditingIncome(income); setSheetOpen(true); setError(''); }}><AppText className="text-xs font-medium text-app-muted">Editar</AppText></Pressable></View>}
+                {mine && deleteId !== income.id && <View className="flex-row justify-end gap-4"><Pressable onPress={() => { setError(''); setDeleteId(income.id); }}><AppText className="text-xs text-status-over">Eliminar</AppText></Pressable><Pressable onPress={() => { setEditingIncome(income); setSheetSession((session) => session + 1); setSheetOpen(true); setError(''); }}><AppText className="text-xs font-medium text-app-muted">Editar</AppText></Pressable></View>}
                 {mine && deleteId === income.id && <View className="flex-row items-center justify-end gap-3"><AppText className="mr-auto text-xs text-app-muted">¿Eliminar este ingreso?</AppText><Pressable onPress={() => setDeleteId(null)}><AppText className="text-xs text-app-muted">Cancelar</AppText></Pressable><Pressable disabled={saving} onPress={() => void deleteIncome(income.id)}><AppText className="text-xs font-semibold text-status-over">{saving ? 'Eliminando…' : 'Confirmar'}</AppText></Pressable></View>}
               </View>)}
               {entries.length === 0 && <AppText className="border-t border-app-divider pt-3 text-xs text-app-muted">Aún no registra ingresos.</AppText>}
@@ -171,13 +173,14 @@ export default function IncomesScreen() {
         </>}
       </ScrollView>
       <BottomNavigation />
-      {sheetOpen && <AddIncomeSheet
-        key={editingIncome?.id ?? 'new-income'}
+      <AddIncomeSheet
+        key={`${editingIncome?.id ?? 'new-income'}-${sheetSession}`}
+        visible={sheetOpen}
         initialMonth={month}
         initial={editingIncome ?? undefined}
         onClose={() => { setSheetOpen(false); setEditingIncome(null); }}
         onSave={saveIncome}
-      />}
+      />
     </View>
   </>;
 }

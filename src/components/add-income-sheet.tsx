@@ -15,6 +15,7 @@ export type IncomeValue = { amount: number; source: string; received_on: string;
 export type ExistingIncome = { amount: number | string; source: string | null; received_on: string | null; month: string };
 
 type AddIncomeSheetProps = {
+  visible: boolean;
   initialMonth: string;
   initial?: ExistingIncome;
   onClose: () => void;
@@ -41,7 +42,7 @@ function shortDate(date: Date) {
   return new Intl.DateTimeFormat('es-MX', { day: 'numeric', month: 'long', year: 'numeric' }).format(date);
 }
 
-export function AddIncomeSheet({ initialMonth, initial, onClose, onSave }: AddIncomeSheetProps) {
+export function AddIncomeSheet({ visible, initialMonth, initial, onClose, onSave }: AddIncomeSheetProps) {
   const insets = useSafeAreaInsets();
   const { showToast } = useToast();
   const initialDate = fromIso(initial?.received_on);
@@ -92,7 +93,7 @@ export function AddIncomeSheet({ initialMonth, initial, onClose, onSave }: AddIn
   }
 
   return (
-    <Modal visible transparent animationType="slide" onRequestClose={onClose}>
+    <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
       <View className="flex-1 justify-end px-3" style={{ paddingBottom: Math.max(insets.bottom, 14) }}>
         <Pressable accessibilityLabel="Cerrar panel de ingreso" onPress={onClose} className="absolute inset-0 bg-black/40" />
         <View
