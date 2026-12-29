@@ -36,7 +36,7 @@ export function BottomNavigation() {
         {items.map((item) => {
           const active = item.href === '/' ? pathname === '/' : pathname.startsWith(item.href);
           return (
-            <Link key={item.label} href={item.href} asChild>
+            <Link key={item.label} href={item.href as never} asChild>
               <Pressable accessibilityRole="tab" accessibilityState={{ selected: active }} className="h-14 flex-1 items-center justify-center gap-0.5">
                 <SymbolView name={item.symbol} size={22} tintColor={active ? '#18181b' : '#52525b'} />
                 <AppText className={`text-xs ${active ? 'font-semibold text-app-ink' : 'text-app-muted'}`}>
