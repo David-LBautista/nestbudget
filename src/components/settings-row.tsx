@@ -12,9 +12,12 @@ type SettingsRowProps = {
   right?: ReactNode;
   onPress?: () => void;
   last?: boolean;
+  expanded?: boolean;
+  showChevron?: boolean;
 };
 
-export function SettingsRow({ label, value, dotColor, tag, right, onPress, last }: SettingsRowProps) {
+export function SettingsRow({ label, value, dotColor, tag, right, onPress, last, expanded, showChevron }: SettingsRowProps) {
+  const showArrow = showChevron ?? Boolean(onPress);
   return (
     <Pressable
       onPress={onPress}
@@ -27,7 +30,7 @@ export function SettingsRow({ label, value, dotColor, tag, right, onPress, last 
       {tag && <View className="rounded-full bg-app-background px-2 py-1"><AppText className="text-xs font-medium text-app-muted">{tag}</AppText></View>}
       {value && <AppText className="text-sm text-app-muted">{value}</AppText>}
       {right}
-      {onPress && <SymbolView name={{ ios: 'chevron.right', android: 'chevron_right', web: 'chevron_right' }} size={18} tintColor="#a1a1aa" />}
+      {showArrow && <SymbolView name={{ ios: expanded ? 'chevron.down' : 'chevron.right', android: expanded ? 'expand_more' : 'chevron_right', web: expanded ? 'expand_more' : 'chevron_right' }} size={18} tintColor="#a1a1aa" />}
     </Pressable>
   );
 }

@@ -14,9 +14,10 @@ import { supabase } from '@/lib/supabase';
 
 type Member = { household_id: string; user_id: string; display_name: string; color: string };
 type Budget = { id: string; name: string; color: string; archived: boolean; is_savings: boolean; goal_amount: number | null };
-type Category = { id: string; budget_id: string; is_recurring: boolean };
+type Category = { id: string; budget_id: string; name: string; is_recurring: boolean };
 
 const personColors = ['#2563EB', '#DB2777', '#0D9488', '#7C3AED'];
+const budgetColors = ['#EA580C', '#0D9488', '#7C3AED', '#2563EB', '#DB2777', '#16A34A'];
 
 export default function SettingsScreen() {
   const insets = useSafeAreaInsets();
@@ -33,6 +34,12 @@ export default function SettingsScreen() {
   const [profileName, setProfileName] = useState('');
   const [goalDraft, setGoalDraft] = useState('');
   const [copied, setCopied] = useState(false);
+  const [openBudgetId, setOpenBudgetId] = useState<string | null>(null);
+  const [openCategoryId, setOpenCategoryId] = useState<string | null>(null);
+  const [budgetNameDrafts, setBudgetNameDrafts] = useState<Record<string, string>>({});
+  const [categoryNameDrafts, setCategoryNameDrafts] = useState<Record<string, string>>({});
+  const [confirmArchiveId, setConfirmArchiveId] = useState<string | null>(null);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
 
   useFocusEffect(useCallback(() => {
     let active = true;
@@ -45,7 +52,7 @@ export default function SettingsScreen() {
         const [membersResult, budgetsResult, categoriesResult, householdResult] = await Promise.all([
           supabase.from('household_members').select('household_id, user_id, display_name, color').eq('household_id', context.householdId),
           supabase.from('budgets').select('id, name, color, archived, is_savings, goal_amount').eq('household_id', context.householdId).order('sort_order'),
-          supabase.from('budget_categories').select('id, budget_id, is_recurring').eq('household_id', context.householdId).order('sort_order'),
+          supabase.from('budget_categories').select('id, budget_id, name, is_recurring').eq('household_id', context.householdId).order('sort_order'),
           supabase.from('households').select('invite_code').eq('id', context.householdId).maybeSingle(),
         ]);
         const failure = [membersResult, budgetsResult, categoriesResult, householdResult].find((result) => result.error);
@@ -55,6 +62,8 @@ export default function SettingsScreen() {
         setCurrentUserId(context.userId);
         setBudgets(budgetsResult.data ?? []);
         setCategories(categoriesResult.data ?? []);
+        setBudgetNameDrafts(Object.fromEntries((budgetsResult.data ?? []).map((budget) => [budget.id, budget.name])));
+        setCategoryNameDrafts(Object.fromEntries((categoriesResult.data ?? []).map((category) => [category.id, category.name])));
         setHouseholdId(context.householdId);
         setInviteCode(householdResult.data?.invite_code ?? '');
         setState('ready');
@@ -110,9 +119,78 @@ export default function SettingsScreen() {
   async function addBudget() {
     const { data, error: insertError } = await supabase.from('budgets')
       .insert({ household_id: householdId, name: 'Nuevo rubro', color: '#EA580C', sort_order: budgets.length + 1 })
-      .select('id').single();
+      .select('id, name, color, archived, is_savings, goal_amount').single();
     if (insertError) { setError(friendlyError(insertError)); return; }
-    router.push(`/settings/budget/${data.id}` as never);
+    const addedBudget: Budget = { ...data, archived: data.archived ?? false, is_savings: data.is_savings ?? false };
+    setBudgets((items) => [...items, addedBudget]);
+    setBudgetNameDrafts((items) => ({ ...items, [addedBudget.id]: addedBudget.name }));
+    setOpenBudgetId(addedBudget.id);
+  }
+
+  async function updateBudget(budget: Budget, patch: Partial<Pick<Budget, 'name' | 'color' | 'archived'>>) {
+    setError('');
+    const { data, error: updateError } = await supabase.from('budgets').update(patch)
+      .eq('id', budget.id).eq('household_id', householdId).select('id').maybeSingle();
+    if (updateError) { setError(friendlyError(updateError)); return false; }
+    if (!data) { setError('No se pudo guardar el rubro. Revisa que sigas dentro del hogar.'); return false; }
+    setBudgets((items) => items.map((item) => item.id === budget.id ? { ...item, ...patch } : item));
+    return true;
+  }
+
+  async function saveBudgetName(budget: Budget, value: string) {
+    const name = value.trim();
+    if (!name) { setBudgetNameDrafts((items) => ({ ...items, [budget.id]: budget.name })); return; }
+    if (name === budget.name) return;
+    setBudgetNameDrafts((items) => ({ ...items, [budget.id]: name }));
+    await updateBudget(budget, { name });
+  }
+
+  async function addCategory(budget: Budget) {
+    const { data, error: insertError } = await supabase.from('budget_categories').insert({
+      household_id: householdId,
+      budget_id: budget.id,
+      name: 'Nuevo concepto',
+      sort_order: categories.filter((category) => category.budget_id === budget.id).length + 1,
+    }).select('id, budget_id, name, is_recurring').single();
+    if (insertError) { setError(friendlyError(insertError)); return; }
+    setCategories((items) => [...items, data]);
+    setCategoryNameDrafts((items) => ({ ...items, [data.id]: data.name }));
+    setOpenBudgetId(budget.id);
+    setOpenCategoryId(data.id);
+  }
+
+  async function updateCategory(category: Category, patch: Partial<Pick<Category, 'name' | 'is_recurring'>>) {
+    setError('');
+    const { error: updateError } = await supabase.from('budget_categories').update(patch)
+      .eq('id', category.id).eq('household_id', householdId);
+    if (updateError) { setError(friendlyError(updateError)); return false; }
+    setCategories((items) => items.map((item) => item.id === category.id ? { ...item, ...patch } : item));
+    return true;
+  }
+
+  async function saveCategoryName(category: Category, value: string) {
+    const name = value.trim();
+    if (!name) { setCategoryNameDrafts((items) => ({ ...items, [category.id]: category.name })); return; }
+    if (name === category.name) return;
+    setCategoryNameDrafts((items) => ({ ...items, [category.id]: name }));
+    await updateCategory(category, { name });
+  }
+
+  async function deleteCategory(category: Category) {
+    const { error: deleteError } = await supabase.from('budget_categories').delete()
+      .eq('id', category.id).eq('household_id', householdId);
+    if (deleteError) { setError(friendlyError(deleteError)); return; }
+    setCategories((items) => items.filter((item) => item.id !== category.id));
+    setConfirmDeleteId(null);
+    setOpenCategoryId(null);
+  }
+
+  async function toggleBudgetArchived(budget: Budget) {
+    const saved = await updateBudget(budget, { archived: !budget.archived });
+    if (!saved) return;
+    setConfirmArchiveId(null);
+    setOpenBudgetId(null);
+    setOpenCategoryId(null);
   }
 
   async function signOut() {
@@ -168,14 +246,76 @@ export default function SettingsScreen() {
 
             <SettingsGroup title="Rubros">
               {budgets.filter((budget) => !budget.archived).map((budget) => {
-                const categoryCount = categories.filter((category) => category.budget_id === budget.id).length;
-                return <SettingsRow key={budget.id} label={budget.name} dotColor={budget.color} value={`${categoryCount} ${categoryCount === 1 ? 'concepto' : 'conceptos'}`} onPress={() => router.push(`/settings/budget/${budget.id}` as never)} />;
+                const budgetCategories = categories.filter((category) => category.budget_id === budget.id);
+                const expanded = openBudgetId === budget.id;
+                return <View key={budget.id}>
+                  <SettingsRow
+                    label={budget.name}
+                    dotColor={budget.color}
+                    value={`${budgetCategories.length} ${budgetCategories.length === 1 ? 'concepto' : 'conceptos'}`}
+                    onPress={() => { setOpenBudgetId(expanded ? null : budget.id); setOpenCategoryId(null); setConfirmArchiveId(null); setConfirmDeleteId(null); }}
+                    expanded={expanded}
+                  />
+                  {expanded && <View className="gap-3 border-b border-app-divider pb-4">
+                    <View className="gap-2 pt-1">
+                      <AppText className="text-xs font-medium text-app-muted">Nombre del rubro</AppText>
+                      <TextInput accessibilityLabel="Nombre del rubro" value={budgetNameDrafts[budget.id] ?? budget.name} onChangeText={(value) => setBudgetNameDrafts((items) => ({ ...items, [budget.id]: value }))} onEndEditing={(event) => void saveBudgetName(budget, event.nativeEvent.text)} returnKeyType="done" className="rounded-xl border border-app-divider bg-white px-3 py-2.5 text-sm font-medium text-app-ink" />
+                    </View>
+                    <View className="gap-2">
+                      <AppText className="text-xs font-medium text-app-muted">Color</AppText>
+                      <View className="flex-row flex-wrap gap-3">{budgetColors.map((color) => <Pressable key={color} accessibilityRole="radio" accessibilityState={{ selected: budget.color.toUpperCase() === color }} accessibilityLabel={`Color ${color}`} onPress={() => void updateBudget(budget, { color })} className={`h-8 w-8 rounded-full ${budget.color.toUpperCase() === color ? 'border-[3px] border-app-ink' : ''}`} style={{ backgroundColor: color }} />)}</View>
+                    </View>
+                    <AppText className="pt-1 text-xs font-semibold uppercase tracking-wide text-app-muted">Conceptos</AppText>
+                    {budgetCategories.map((category) => {
+                      const categoryExpanded = openCategoryId === category.id;
+                      return <View key={category.id}>
+                        <SettingsRow label={category.name} tag={category.is_recurring ? undefined : 'Una vez'} onPress={() => { setOpenCategoryId(categoryExpanded ? null : category.id); setConfirmDeleteId(null); setConfirmArchiveId(null); }} expanded={categoryExpanded} />
+                        {categoryExpanded && <View className="gap-3 rounded-2xl bg-app-background p-3">
+                          <View className="gap-2">
+                            <AppText className="text-xs font-medium text-app-muted">Nombre del concepto</AppText>
+                            <TextInput accessibilityLabel="Nombre del concepto" value={categoryNameDrafts[category.id] ?? category.name} onChangeText={(value) => setCategoryNameDrafts((items) => ({ ...items, [category.id]: value }))} onEndEditing={(event) => void saveCategoryName(category, event.nativeEvent.text)} returnKeyType="done" className="rounded-xl border border-app-divider bg-white px-3 py-2.5 text-sm text-app-ink" />
+                          </View>
+                          <Pressable onPress={() => void updateCategory(category, { is_recurring: !category.is_recurring })} accessibilityRole="switch" accessibilityState={{ checked: category.is_recurring }} className="min-h-12 flex-row items-center justify-between rounded-xl bg-white px-3 py-2 active:opacity-70">
+                            <AppText className="text-sm font-medium text-app-ink">Se repite cada mes</AppText>
+                            <View className={`h-6 w-11 justify-center rounded-full px-0.5 ${category.is_recurring ? 'bg-summary-background' : 'bg-app-divider'}`}><View className={`h-5 w-5 rounded-full bg-white ${category.is_recurring ? 'self-end' : 'self-start'}`} /></View>
+                          </Pressable>
+                          {confirmDeleteId === category.id ? <View className="gap-2 rounded-xl bg-white p-3">
+                            <AppText className="text-sm font-semibold text-app-ink">¿Eliminar “{category.name}”?</AppText>
+                            <AppText className="text-xs leading-5 text-app-muted">Se quitará de los planes mensuales. Los gastos anteriores conservarán su historial.</AppText>
+                            <View className="flex-row justify-end gap-2">
+                              <Pressable onPress={() => setConfirmDeleteId(null)} className="rounded-lg px-3 py-2"><AppText className="text-sm font-semibold text-app-muted">Cancelar</AppText></Pressable>
+                              <Pressable onPress={() => void deleteCategory(category)} className="rounded-lg bg-status-over px-3 py-2"><AppText className="text-sm font-semibold text-white">Eliminar</AppText></Pressable>
+                            </View>
+                          </View> : <Pressable onPress={() => setConfirmDeleteId(category.id)} className="self-start rounded-lg px-1 py-1"><AppText className="text-xs font-semibold text-status-over">Eliminar concepto</AppText></Pressable>}
+                        </View>}
+                      </View>;
+                    })}
+                    <SettingsRow label="Agregar concepto" value="+" onPress={() => void addCategory(budget)} last />
+                    {openCategoryId === null && (confirmArchiveId === budget.id ? <View className="gap-2 rounded-xl bg-app-background p-3">
+                      <AppText className="text-sm font-semibold text-app-ink">¿Archivar “{budget.name}”?</AppText>
+                      <View className="flex-row justify-end gap-2">
+                        <Pressable onPress={() => setConfirmArchiveId(null)} className="rounded-lg px-3 py-2"><AppText className="text-sm font-semibold text-app-muted">Cancelar</AppText></Pressable>
+                        <Pressable onPress={() => void toggleBudgetArchived(budget)} className="rounded-lg bg-status-over px-3 py-2"><AppText className="text-sm font-semibold text-white">Archivar rubro</AppText></Pressable>
+                      </View>
+                    </View> : <Pressable onPress={() => setConfirmArchiveId(budget.id)} className="self-start rounded-lg px-1 py-1"><AppText className="text-xs font-semibold text-status-over">Archivar rubro</AppText></Pressable>)}
+                  </View>}
+                </View>;
               })}
               <SettingsRow label="Agregar rubro" value="+" onPress={() => void addBudget()} last />
             </SettingsGroup>
 
             {budgets.some((budget) => budget.archived) && <SettingsGroup title="Rubros archivados">
-              {budgets.filter((budget) => budget.archived).map((budget, index, archived) => <SettingsRow key={budget.id} label={budget.name} dotColor={budget.color} tag="Archivado" onPress={() => router.push(`/settings/budget/${budget.id}` as never)} last={index === archived.length - 1} />)}
+              {budgets.filter((budget) => budget.archived).map((budget, index, archived) => {
+                const expanded = openBudgetId === budget.id;
+                const count = categories.filter((category) => category.budget_id === budget.id).length;
+                return <View key={budget.id}>
+                  <SettingsRow label={budget.name} dotColor={budget.color} value={`${count} ${count === 1 ? 'concepto' : 'conceptos'}`} tag="Archivado" onPress={() => setOpenBudgetId(expanded ? null : budget.id)} expanded={expanded} last={index === archived.length - 1 && !expanded} />
+                  {expanded && <View className="gap-3 border-b border-app-divider pb-4">
+                    <AppText className="pt-2 text-sm text-app-muted">Este rubro está archivado y no aparece en los planes nuevos.</AppText>
+                    <Pressable onPress={() => void toggleBudgetArchived(budget)} className="self-start rounded-xl bg-summary-background px-4 py-2.5"><AppText className="text-sm font-semibold text-white">Restaurar rubro</AppText></Pressable>
+                  </View>}
+                </View>;
+              })}
             </SettingsGroup>}
 
             {error ? <AppText accessibilityRole="alert" className="text-sm text-status-over">{error}</AppText> : null}
