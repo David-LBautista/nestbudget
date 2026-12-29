@@ -60,6 +60,7 @@ export function AddIncomeSheet({ initialMonth, initial, onClose, onSave }: AddIn
   const [showPicker, setShowPicker] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
+  const [panelHeight, setPanelHeight] = useState<number>();
   const sourceChoices = source && !SOURCES.includes(source) ? [...SOURCES, source] : SOURCES;
 
   const webDateProps = { type: 'date' } as TextInputProps;
@@ -94,8 +95,12 @@ export function AddIncomeSheet({ initialMonth, initial, onClose, onSave }: AddIn
     <Modal visible transparent animationType="slide" onRequestClose={onClose}>
       <View className="flex-1 justify-end px-3" style={{ paddingBottom: Math.max(insets.bottom, 14) }}>
         <Pressable accessibilityLabel="Cerrar panel de ingreso" onPress={onClose} className="absolute inset-0 bg-black/40" />
-        <View className="max-h-[90%] overflow-hidden rounded-[20px] bg-app-surface">
-          <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ gap: 8, paddingHorizontal: 14, paddingTop: 7, paddingBottom: 14 }}>
+        <View
+          className="max-h-[90%] overflow-hidden rounded-[20px] bg-app-surface"
+          onLayout={({ nativeEvent }) => setPanelHeight((height) => height ?? nativeEvent.layout.height)}
+          style={panelHeight ? { height: panelHeight, flexShrink: 0 } : undefined}
+        >
+          <ScrollView keyboardShouldPersistTaps="handled" style={{ flex: 1 }} contentContainerStyle={{ gap: 8, paddingHorizontal: 14, paddingTop: 7, paddingBottom: 14 }}>
             <View className="mb-1 h-1 w-10 self-center rounded-full bg-app-divider" />
             <View className="flex-row items-center justify-between">
               <View className="min-w-0 flex-1">
