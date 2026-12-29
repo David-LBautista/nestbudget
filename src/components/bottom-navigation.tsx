@@ -4,6 +4,7 @@ import { SymbolView } from 'expo-symbols';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { AppText } from '@/components/ui/app-text';
+import { currentMonthKey } from '@/lib/month';
 
 const items = [
   {
@@ -48,7 +49,7 @@ export function BottomNavigation() {
     <SafeAreaView edges={['bottom']} className="border-t border-app-divider bg-app-surface">
       <View className="flex-row px-2 pb-1 pt-2">
         {items.slice(0, 2).map(renderItem)}
-        <Pressable accessibilityRole="button" accessibilityLabel="Agregar gasto" onPress={() => router.push('/expenses/new')} className="h-14 flex-1 items-center justify-center gap-0.5">
+        <Pressable accessibilityRole="button" accessibilityLabel="Agregar gasto" onPress={() => router.push({ pathname: '/expenses/new', params: { month: currentMonthKey() } })} className="h-14 flex-1 items-center justify-center gap-0.5">
           <SymbolView name={{ ios: 'plus', android: 'add', web: 'add' }} size={22} tintColor="#52525b" />
           <AppText className="text-xs text-app-muted">Gasto</AppText>
         </Pressable>

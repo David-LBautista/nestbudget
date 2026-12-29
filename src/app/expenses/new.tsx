@@ -9,7 +9,7 @@ import { AppText } from '@/components/ui/app-text';
 import { Card } from '@/components/ui/card';
 import { useToast } from '@/components/toast-provider';
 import { friendlyError, formatCurrency, getHouseholdContext, localDateKey, monthRange } from '@/lib/household';
-import { currentMonthKey } from '@/lib/month';
+import { normalizeMonthKey } from '@/lib/month';
 import { supabase } from '@/lib/supabase';
 
 type Budget = { id: string; name: string; color: string; is_savings: boolean };
@@ -63,15 +63,20 @@ function dateLabel(value: string) {
 export default function NewExpenseScreen() {
   const { showToast } = useToast();
   const insets = useSafeAreaInsets();
-  const params = useLocalSearchParams<{ budgetId?: string | string[]; categoryId?: string | string[] }>();
+  const params = useLocalSearchParams<{ budgetId?: string | string[]; categoryId?: string | string[]; month?: string | string[] }>();
   const routeBudgetId = typeof params.budgetId === 'string' ? params.budgetId : undefined;
   const routeCategoryId = typeof params.categoryId === 'string' ? params.categoryId : undefined;
+  const routeMonth = typeof params.month === 'string' ? normalizeMonthKey(params.month) : normalizeMonthKey(undefined);
   const [data, setData] = useState<ScreenData | null>(null);
   const [budgetId, setBudgetId] = useState(routeBudgetId ?? '');
   const [categoryId, setCategoryId] = useState(routeCategoryId ?? '');
   const [amount, setAmount] = useState('');
   const [description, setDescription] = useState('');
-  const [spentOn, setSpentOn] = useState(localDateKey());
+  const [spentOn, setSpentOn] = useState(() => {
+    const today = localDateKey();
+    const day = today.slice(-2);
+    return `${routeMonth.slice(0, 7)}-${day}`;
+  });
   const [showPicker, setShowPicker] = useState(false);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
@@ -83,7 +88,7 @@ export default function NewExpenseScreen() {
       try {
         const context = await getHouseholdContext();
         if (!context) throw new Error('Inicia sesión y configura tu hogar para registrar un gasto.');
-        const month = currentMonthKey();
+        const month = routeMonth;
         const { start, end } = monthRange(month);
         const { error: ensureError } = await supabase.rpc('ensure_month_plan', { p_household: context.householdId, p_month: month });
         if (ensureError) throw ensureError;
@@ -121,7 +126,7 @@ export default function NewExpenseScreen() {
     }
     void load();
     return () => { active = false; };
-  }, [routeBudgetId, routeCategoryId]);
+  }, [routeBudgetId, routeCategoryId, routeMonth]);
 
   const availableCategories = data?.categories.filter((category) => category.budget_id === budgetId) ?? [];
   const selectedCategory = availableCategories.find((category) => category.id === categoryId);
@@ -136,8 +141,8 @@ export default function NewExpenseScreen() {
     : 'Elige un concepto para ver cuánto queda.';
   const amountFontSize = amount.length > 10 ? 26 : amount.length > 8 ? 34 : amount.length > 6 ? 42 : 56;
   const amountInputWidth = amount.length ? Math.min(230, Math.max(40, amount.length * amountFontSize * 0.58 + 12)) : 40;
-  const today = localDateKey();
-  const yesterday = offsetDate(today, -1);
+  const today = spentOn;
+  const yesterday = offsetDate(spentOn, -1);
   const isToday = spentOn === today;
   const isYesterday = spentOn === yesterday;
   const webDateProps = { type: 'date' } as TextInputProps;

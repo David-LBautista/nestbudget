@@ -140,7 +140,7 @@ export default function Index() {
               steps={[
                 { label: 'Registra los ingresos', done: hasIncome, cta: 'Registrar ingresos', onPress: () => router.push('/incomes') },
                 { label: 'Asigna el plan a cada rubro', done: hasPlan, cta: 'Asignar plan', onPress: () => router.push({ pathname: '/plan', params: { month } }) },
-                { label: 'Registra tu primer gasto', done: hasExpense, cta: 'Registrar gasto', onPress: () => router.push('/expenses/new') },
+                { label: 'Registra tu primer gasto', done: hasExpense, cta: 'Registrar gasto', onPress: () => router.push({ pathname: '/expenses/new', params: { month } }) },
               ]}
             /> : <Card className="gap-3 rounded-[28px] bg-summary-background px-5 py-5">
               <AppText className="text-sm text-summary-muted">{remaining >= 0 ? 'Les queda este mes' : 'Se pasaron del plan'}</AppText>
