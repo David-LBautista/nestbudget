@@ -1,5 +1,6 @@
-import { Stack } from 'expo-router';
-import { ScrollView, View } from 'react-native';
+import { Link, Stack } from 'expo-router';
+import { useState } from 'react';
+import { Pressable, ScrollView, View } from 'react-native';
 import { SymbolView } from 'expo-symbols';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -14,6 +15,7 @@ import { ProgressBar } from '@/components/ui/progress-bar';
 
 export default function Index() {
   const insets = useSafeAreaInsets();
+  const [selectedMonth, setSelectedMonth] = useState('2027-02-01');
 
   return (
     <>
@@ -32,7 +34,7 @@ export default function Index() {
           contentContainerStyle={{ gap: 16, paddingHorizontal: 18, paddingBottom: 20 }}
         >
           <View className="flex-row items-center justify-between">
-            <MonthSelector />
+            <MonthSelector month={selectedMonth} onMonthChange={setSelectedMonth} />
             <View className="flex-row items-center pt-2">
               <Avatar
                 initials="D"
@@ -79,7 +81,11 @@ export default function Index() {
 
           <View className="flex-row items-center justify-between pt-1">
             <AppText className="text-base font-bold text-app-ink">Departamentos</AppText>
-            <AppText className="text-sm font-medium text-app-muted">+ Agregar</AppText>
+            <Link href={{ pathname: '/plan', params: { month: selectedMonth } }} asChild>
+              <Pressable accessibilityRole="button" className="rounded-full px-2 py-1">
+                <AppText className="text-sm font-semibold text-member-david">Editar plan</AppText>
+              </Pressable>
+            </Link>
           </View>
 
           <View className="gap-2.5">
