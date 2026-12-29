@@ -40,7 +40,9 @@ export default function SettingsScreen() {
   const [copied, setCopied] = useState(false);
   const [openBudgetId, setOpenBudgetId] = useState<string | null>(null);
   const [budgetNameDrafts, setBudgetNameDrafts] = useState<Record<string, string>>({});
+  const [budgetColorDrafts, setBudgetColorDrafts] = useState<Record<string, string>>({});
   const [categoryNameDrafts, setCategoryNameDrafts] = useState<Record<string, string>>({});
+  const [categoryRecurringDrafts, setCategoryRecurringDrafts] = useState<Record<string, boolean>>({});
   const [confirmArchiveId, setConfirmArchiveId] = useState<string | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
 
@@ -66,7 +68,9 @@ export default function SettingsScreen() {
         setBudgets(budgetsResult.data ?? []);
         setCategories(categoriesResult.data ?? []);
         setBudgetNameDrafts(Object.fromEntries((budgetsResult.data ?? []).map((budget) => [budget.id, budget.name])));
+        setBudgetColorDrafts(Object.fromEntries((budgetsResult.data ?? []).map((budget) => [budget.id, budget.color])));
         setCategoryNameDrafts(Object.fromEntries((categoriesResult.data ?? []).map((category) => [category.id, category.name])));
+        setCategoryRecurringDrafts(Object.fromEntries((categoriesResult.data ?? []).map((category) => [category.id, category.is_recurring])));
         setHouseholdId(context.householdId);
         setInviteCode(householdResult.data?.invite_code ?? '');
         setState('ready');
@@ -145,6 +149,7 @@ export default function SettingsScreen() {
     const addedBudget: Budget = { ...data, archived: data.archived ?? false, is_savings: data.is_savings ?? false };
     setBudgets((items) => [...items, addedBudget]);
     setBudgetNameDrafts((items) => ({ ...items, [addedBudget.id]: addedBudget.name }));
+    setBudgetColorDrafts((items) => ({ ...items, [addedBudget.id]: addedBudget.color }));
     setOpenBudgetId(addedBudget.id);
     showToast('Rubro agregado');
   }
@@ -156,16 +161,16 @@ export default function SettingsScreen() {
     if (updateError) { const message = friendlyError(updateError); setError(message); showToast(message, 'error'); return false; }
     if (!data) { const message = 'No se pudo guardar el rubro. Revisa que sigas dentro del hogar.'; setError(message); showToast(message, 'error'); return false; }
     setBudgets((items) => items.map((item) => item.id === budget.id ? { ...item, ...patch } : item));
-    showToast(patch.archived === true ? 'Rubro archivado' : patch.archived === false ? 'Rubro restaurado' : patch.color ? 'Color del rubro actualizado' : 'Rubro actualizado');
+    showToast(patch.archived === true ? 'Rubro archivado' : patch.archived === false ? 'Rubro restaurado' : 'Rubro guardado');
     return true;
   }
 
-  async function saveBudgetName(budget: Budget, value: string) {
-    const name = value.trim();
-    if (!name) { setBudgetNameDrafts((items) => ({ ...items, [budget.id]: budget.name })); return; }
-    if (name === budget.name) return;
-    setBudgetNameDrafts((items) => ({ ...items, [budget.id]: name }));
-    await updateBudget(budget, { name });
+  async function saveBudgetChanges(budget: Budget) {
+    const name = (budgetNameDrafts[budget.id] ?? budget.name).trim();
+    const color = budgetColorDrafts[budget.id] ?? budget.color;
+    if (!name) { const message = 'Escribe un nombre para el rubro.'; setError(message); showToast(message, 'error'); return; }
+    if (name === budget.name && color === budget.color) return;
+    await updateBudget(budget, { name, color });
   }
 
   async function addCategory(budget: Budget) {
@@ -178,6 +183,7 @@ export default function SettingsScreen() {
     if (insertError) { const message = friendlyError(insertError); setError(message); showToast(message, 'error'); return; }
     setCategories((items) => [...items, data]);
     setCategoryNameDrafts((items) => ({ ...items, [data.id]: data.name }));
+    setCategoryRecurringDrafts((items) => ({ ...items, [data.id]: data.is_recurring }));
     setOpenBudgetId(budget.id);
     setConfirmDeleteId(null);
     showToast('Concepto agregado');
@@ -190,23 +196,26 @@ export default function SettingsScreen() {
     if (updateError) { const message = friendlyError(updateError); setError(message); showToast(message, 'error'); return false; }
     if (!data) { const message = 'No se pudo guardar el concepto. Revisa que sigas dentro del hogar.'; setError(message); showToast(message, 'error'); return false; }
     setCategories((items) => items.map((item) => item.id === category.id ? { ...item, ...patch } : item));
-    showToast(patch.is_recurring === undefined ? 'Concepto actualizado' : 'Recurrencia actualizada');
+    showToast('Concepto guardado');
     return true;
   }
 
-  async function saveCategoryName(category: Category, value: string) {
-    const name = value.trim();
-    if (!name) { setCategoryNameDrafts((items) => ({ ...items, [category.id]: category.name })); return; }
-    if (name === category.name) return;
-    setCategoryNameDrafts((items) => ({ ...items, [category.id]: name }));
-    await updateCategory(category, { name });
+  async function saveCategoryChanges(category: Category) {
+    const name = (categoryNameDrafts[category.id] ?? category.name).trim();
+    const is_recurring = categoryRecurringDrafts[category.id] ?? category.is_recurring;
+    if (!name) { const message = 'Escribe un nombre para el concepto.'; setError(message); showToast(message, 'error'); return; }
+    if (name === category.name && is_recurring === category.is_recurring) return;
+    await updateCategory(category, { name, is_recurring });
   }
 
   async function deleteCategory(category: Category) {
-    const { error: deleteError } = await supabase.from('budget_categories').delete()
-      .eq('id', category.id).eq('household_id', householdId);
+    const { data, error: deleteError } = await supabase.from('budget_categories').delete()
+      .eq('id', category.id).eq('household_id', householdId).select('id').maybeSingle();
     if (deleteError) { const message = friendlyError(deleteError); setError(message); showToast(message, 'error'); return; }
+    if (!data) { const message = 'No se pudo eliminar el concepto. Revisa que sigas dentro del hogar.'; setError(message); showToast(message, 'error'); return; }
     setCategories((items) => items.filter((item) => item.id !== category.id));
+    setCategoryNameDrafts((items) => { const next = { ...items }; delete next[category.id]; return next; });
+    setCategoryRecurringDrafts((items) => { const next = { ...items }; delete next[category.id]; return next; });
     setConfirmDeleteId(null);
     showToast('Concepto eliminado');
   }
@@ -290,23 +299,30 @@ export default function SettingsScreen() {
                   {expanded && <View className="gap-3 border-b border-app-divider pb-4">
                     <View className="gap-2 pt-1">
                       <AppText className="text-xs font-medium text-app-muted">Nombre del rubro</AppText>
-                      <TextInput accessibilityLabel="Nombre del rubro" value={budgetNameDrafts[budget.id] ?? budget.name} onChangeText={(value) => setBudgetNameDrafts((items) => ({ ...items, [budget.id]: value }))} onEndEditing={(event) => void saveBudgetName(budget, event.nativeEvent.text)} returnKeyType="done" className="rounded-xl border border-app-divider bg-white px-3 py-2.5 text-sm font-medium text-app-ink" />
+                      <TextInput accessibilityLabel="Nombre del rubro" value={budgetNameDrafts[budget.id] ?? budget.name} onChangeText={(value) => setBudgetNameDrafts((items) => ({ ...items, [budget.id]: value }))} returnKeyType="done" className="rounded-xl border border-app-divider bg-white px-3 py-2.5 text-sm font-medium text-app-ink" />
                     </View>
                     <View className="gap-2">
                       <AppText className="text-xs font-medium text-app-muted">Color</AppText>
-                      <View className="flex-row flex-wrap gap-3">{budgetColors.map((color) => <Pressable key={color} accessibilityRole="radio" accessibilityState={{ selected: budget.color.toUpperCase() === color }} accessibilityLabel={`Color ${color}`} onPress={() => void updateBudget(budget, { color })} className={`h-8 w-8 rounded-full ${budget.color.toUpperCase() === color ? 'border-[3px] border-app-ink' : ''}`} style={{ backgroundColor: color }} />)}</View>
+                      <View className="flex-row flex-wrap gap-3">{budgetColors.map((color) => <Pressable key={color} accessibilityRole="radio" accessibilityState={{ selected: (budgetColorDrafts[budget.id] ?? budget.color).toUpperCase() === color }} accessibilityLabel={`Color ${color}`} onPress={() => setBudgetColorDrafts((items) => ({ ...items, [budget.id]: color }))} className={`h-8 w-8 rounded-full ${(budgetColorDrafts[budget.id] ?? budget.color).toUpperCase() === color ? 'border-[3px] border-app-ink' : ''}`} style={{ backgroundColor: color }} />)}</View>
                     </View>
+                    <Pressable onPress={() => void saveBudgetChanges(budget)} disabled={(budgetNameDrafts[budget.id] ?? budget.name).trim() === budget.name && (budgetColorDrafts[budget.id] ?? budget.color) === budget.color} className="min-h-11 items-center justify-center rounded-xl bg-summary-background px-4 disabled:opacity-40">
+                      <AppText className="text-sm font-semibold text-white">Guardar rubro</AppText>
+                    </Pressable>
                     <AppText className="pt-1 text-xs font-semibold uppercase tracking-wide text-app-muted">Conceptos</AppText>
                     {budgetCategories.map((category) => <View key={category.id} className="gap-2 border-b border-app-divider py-3">
                       <View className="flex-row items-center gap-2">
-                        <TextInput accessibilityLabel={`Nombre del concepto: ${category.name}`} value={categoryNameDrafts[category.id] ?? category.name} onChangeText={(value) => setCategoryNameDrafts((items) => ({ ...items, [category.id]: value }))} onEndEditing={(event) => void saveCategoryName(category, event.nativeEvent.text)} returnKeyType="done" className="min-w-0 flex-1 rounded-xl border border-app-divider bg-white px-3 py-2.5 text-sm font-medium text-app-ink" />
-                        <Pressable accessibilityLabel={`Eliminar ${category.name}`} onPress={() => { setConfirmDeleteId(category.id); setConfirmArchiveId(null); }} className="h-10 w-10 items-center justify-center rounded-full active:bg-app-divider">
-                          <SymbolView name={{ ios: 'trash', android: 'delete_outline', web: 'delete_outline' }} size={18} tintColor="#71717a" />
+                        <TextInput accessibilityLabel={`Nombre del concepto: ${category.name}`} value={categoryNameDrafts[category.id] ?? category.name} onChangeText={(value) => setCategoryNameDrafts((items) => ({ ...items, [category.id]: value }))} returnKeyType="done" className="min-w-0 flex-1 rounded-xl border border-app-divider bg-white px-3 py-2.5 text-sm font-medium text-app-ink" />
+                        <Pressable accessibilityRole="button" accessibilityLabel={`Eliminar ${category.name}`} onPress={() => { setConfirmDeleteId(category.id); setConfirmArchiveId(null); }} className="h-10 flex-row items-center gap-1 rounded-full px-2 active:bg-app-divider">
+                          <SymbolView name={{ ios: 'trash', android: 'delete_outline', web: 'delete_outline' }} size={17} tintColor="#b91c1c" />
+                          <AppText className="text-xs font-semibold text-status-over">Eliminar</AppText>
                         </Pressable>
                       </View>
-                      <Pressable onPress={() => void updateCategory(category, { is_recurring: !category.is_recurring })} accessibilityRole="switch" accessibilityState={{ checked: category.is_recurring }} className="min-h-10 flex-row items-center justify-between px-1 active:opacity-70">
-                        <AppText className="text-xs font-medium text-app-muted">{category.is_recurring ? 'Se repite cada mes' : 'Una vez'}</AppText>
-                        <View className={`h-6 w-11 justify-center rounded-full px-0.5 ${category.is_recurring ? 'bg-summary-background' : 'bg-app-divider'}`}><View className={`h-5 w-5 rounded-full bg-white ${category.is_recurring ? 'self-end' : 'self-start'}`} /></View>
+                      <Pressable onPress={() => setCategoryRecurringDrafts((items) => ({ ...items, [category.id]: !(items[category.id] ?? category.is_recurring) }))} accessibilityRole="switch" accessibilityState={{ checked: categoryRecurringDrafts[category.id] ?? category.is_recurring }} className="min-h-10 flex-row items-center justify-between px-1 active:opacity-70">
+                        <AppText className="text-xs font-medium text-app-muted">{(categoryRecurringDrafts[category.id] ?? category.is_recurring) ? 'Se repite cada mes' : 'Una vez'}</AppText>
+                        <View className={`h-6 w-11 justify-center rounded-full px-0.5 ${(categoryRecurringDrafts[category.id] ?? category.is_recurring) ? 'bg-summary-background' : 'bg-app-divider'}`}><View className={`h-5 w-5 rounded-full bg-white ${(categoryRecurringDrafts[category.id] ?? category.is_recurring) ? 'self-end' : 'self-start'}`} /></View>
+                      </Pressable>
+                      <Pressable onPress={() => void saveCategoryChanges(category)} disabled={(categoryNameDrafts[category.id] ?? category.name).trim() === category.name && (categoryRecurringDrafts[category.id] ?? category.is_recurring) === category.is_recurring} className="min-h-10 items-center justify-center rounded-xl bg-summary-background px-4 disabled:opacity-40">
+                        <AppText className="text-sm font-semibold text-white">Guardar concepto</AppText>
                       </Pressable>
                       {confirmDeleteId === category.id && <View className="gap-2 rounded-xl bg-app-background p-3">
                         <AppText className="text-sm font-semibold text-app-ink">¿Eliminar “{category.name}”?</AppText>
