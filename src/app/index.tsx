@@ -1,6 +1,6 @@
-import { Link, Stack, router } from 'expo-router';
+import { Link, Stack, router, useFocusEffect } from 'expo-router';
 import { SymbolView } from 'expo-symbols';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -45,7 +45,6 @@ function departmentSoftColor(color: string) {
 export default function Index() {
   const insets = useSafeAreaInsets();
   const [month, setMonth] = useState(currentMonthKey());
-  const [reload, setReload] = useState(0);
   const [state, setState] = useState<{ status: 'loading' } | { status: 'no-household' } | { status: 'error'; message: string } | { status: 'ready'; data: DashboardData }>({ status: 'loading' });
 
   const load = useCallback(async () => {
@@ -86,9 +85,9 @@ export default function Index() {
     }
   }, [month]);
 
-  // The fetch updates state after Supabase resolves; no state is changed in the effect itself.
-  // eslint-disable-next-line react-hooks/set-state-in-effect
-  useEffect(() => { void load(); }, [load, reload]);
+  useFocusEffect(useCallback(() => {
+    void load();
+  }, [load]));
 
   const data = state.status === 'ready' ? state.data : null;
   const currentMemberName = data?.members.find((member) => member.user_id === data.currentUserId)?.display_name;
@@ -126,7 +125,7 @@ export default function Index() {
           />
 
           {state.status === 'loading' && <Card className="items-center gap-3 rounded-3xl bg-app-surface p-8"><ActivityIndicator color="#18181b" /><AppText className="text-sm text-app-muted">Cargando el resumen del mes…</AppText></Card>}
-          {state.status === 'error' && <Card className="gap-3 rounded-3xl bg-app-surface p-4"><AppText className="font-semibold text-app-ink">No pudimos cargar el resumen</AppText><AppText className="text-sm text-app-muted">{state.message}</AppText><Pressable onPress={() => setReload((value) => value + 1)} className="self-start rounded-xl bg-summary-background px-4 py-2.5"><AppText className="text-sm font-semibold text-white">Reintentar</AppText></Pressable></Card>}
+          {state.status === 'error' && <Card className="gap-3 rounded-3xl bg-app-surface p-4"><AppText className="font-semibold text-app-ink">No pudimos cargar el resumen</AppText><AppText className="text-sm text-app-muted">{state.message}</AppText><Pressable onPress={() => void load()} className="self-start rounded-xl bg-summary-background px-4 py-2.5"><AppText className="text-sm font-semibold text-white">Reintentar</AppText></Pressable></Card>}
           {state.status === 'no-household' && <Card className="gap-4 rounded-3xl bg-app-surface p-5">
             <View className="gap-2">
               <AppText className="text-lg font-semibold text-app-ink">Configura tu hogar para empezar</AppText>
