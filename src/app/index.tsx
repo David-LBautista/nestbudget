@@ -52,8 +52,9 @@ export default function Index() {
     try {
       const context = await getHouseholdContext();
       if (!context) {
-        const { data } = await supabase.auth.getUser();
-        setState({ status: data.user ? 'no-household' : 'signed-out' });
+        const { data, error } = await supabase.auth.getSession();
+        if (error) throw error;
+        setState({ status: data.session ? 'no-household' : 'signed-out' });
         return;
       }
       const { error: ensureError } = await supabase.rpc('ensure_month_plan', { p_household: context.householdId, p_month: month });

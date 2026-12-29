@@ -7,7 +7,11 @@ export type HouseholdContext = {
 
 export async function getHouseholdContext(): Promise<HouseholdContext | null> {
   const { data: auth, error: authError } = await supabase.auth.getUser();
-  if (authError) throw authError;
+  if (authError) {
+    const missingSession = authError.name === 'AuthSessionMissingError' || /auth session missing/i.test(authError.message);
+    if (missingSession) return null;
+    throw authError;
+  }
   if (!auth.user) return null;
 
   const { data, error } = await supabase
