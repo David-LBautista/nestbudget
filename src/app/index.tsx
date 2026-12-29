@@ -8,6 +8,7 @@ import { BottomNavigation } from '@/components/bottom-navigation';
 import { BudgetCard } from '@/components/budget-card';
 import { HomeHeader } from '@/components/home-header';
 import { IncomeCard } from '@/components/income-card';
+import { StartMonthCard } from '@/components/start-month-card';
 import { AppText } from '@/components/ui/app-text';
 import { Card } from '@/components/ui/card';
 import { ProgressBar } from '@/components/ui/progress-bar';
@@ -100,6 +101,7 @@ export default function Index() {
   const hasIncome = totalIncome > 0;
   const hasPlan = activeCategories.length > 0 && activeCategories.every((category) => (planAmounts.get(category.id) ?? Number(category.planned_amount)) > 0);
   const hasExpense = totalSpent > 0;
+  const isSetup = !hasIncome || !hasPlan;
   const carryover = Number(data?.summary?.carryover ?? 0);
   const remaining = carryover + totalIncome - totalSpent;
   const unassigned = Number(data?.summary?.unassigned ?? carryover + totalIncome - totalPlanned);
@@ -114,7 +116,7 @@ export default function Index() {
     <>
       <Stack.Screen options={{ headerShown: false }} />
       <View className="flex-1 bg-app-background">
-        <ScrollView className="flex-1" contentInsetAdjustmentBehavior="automatic" contentContainerStyle={{ gap: 16, paddingHorizontal: 18, paddingBottom: 24, paddingTop: 8 }}>
+        <ScrollView className="flex-1" contentInsetAdjustmentBehavior="never" contentContainerStyle={{ gap: 16, paddingHorizontal: 18, paddingBottom: 120, paddingTop: insets.top + 12 }}>
           <HomeHeader
             name={currentMemberName}
             members={data?.members ?? []}
@@ -133,43 +135,24 @@ export default function Index() {
           </Card>}
 
           {state.status === 'ready' && <>
-            {(!hasIncome || !hasPlan) && <Card className="gap-3 rounded-3xl bg-app-surface p-4">
-              <View className="gap-1">
-                <AppText className="text-base font-bold text-app-ink">Arranca tu mes</AppText>
-                <AppText className="text-sm text-app-muted">Completa estos pasos para poner tu presupuesto en marcha.</AppText>
-              </View>
-              <View className="gap-1">
-                {[
-                  { label: `Registra los ingresos de ${getMonthLabel(month).toLowerCase()}`, done: hasIncome, href: '/incomes' as const },
-                  { label: 'Asigna el plan a cada rubro', done: hasPlan, href: { pathname: '/plan' as const, params: { month } } },
-                  { label: 'Registra tu primer gasto', done: hasExpense, href: '/expenses/new' as const },
-                ].map((step) => (
-                  <Link key={step.label} href={step.href} asChild>
-                    <Pressable className="min-h-11 flex-row items-center gap-3 rounded-xl px-2">
-                      <SymbolView
-                        name={step.done
-                          ? { ios: 'checkmark.circle.fill', android: 'check_circle', web: 'check_circle' }
-                          : { ios: 'circle', android: 'radio_button_unchecked', web: 'radio_button_unchecked' }}
-                        size={20}
-                        tintColor={step.done ? '#16a34a' : '#a1a1aa'}
-                      />
-                      <AppText className={`flex-1 text-sm ${step.done ? 'text-app-muted' : 'font-medium text-app-ink'}`}>{step.label}</AppText>
-                    </Pressable>
-                  </Link>
-                ))}
-              </View>
-            </Card>}
-            <Card className="gap-3 rounded-[28px] bg-summary-background px-5 py-5">
+            {isSetup ? <StartMonthCard
+              monthName={getMonthLabel(month).split(' de ')[0].toLowerCase()}
+              steps={[
+                { label: 'Registra los ingresos', done: hasIncome, cta: 'Registrar ingresos', onPress: () => router.push('/incomes') },
+                { label: 'Asigna el plan a cada rubro', done: hasPlan, cta: 'Asignar plan', onPress: () => router.push({ pathname: '/plan', params: { month } }) },
+                { label: 'Registra tu primer gasto', done: hasExpense, cta: 'Registrar gasto', onPress: () => router.push('/expenses/new') },
+              ]}
+            /> : <Card className="gap-3 rounded-[28px] bg-summary-background px-5 py-5">
               <AppText className="text-sm text-summary-muted">{remaining >= 0 ? 'Les queda este mes' : 'Se pasaron del plan'}</AppText>
               <AppText className="text-[38px] font-bold leading-[42px] tracking-tight text-white">{formatCurrency(remaining)}</AppText>
               <AppText className="text-sm text-summary-muted">de {formatCurrency(totalPlanned)} presupuestados</AppText>
               {carryover > 0 && <AppText className="text-xs text-summary-muted">Saldo anterior {formatCurrency(carryover)}</AppText>}
               <ProgressBar value={totalPlanned ? totalSpent / totalPlanned * 100 : 0} colorClassName="bg-white" trackClassName="bg-[#3f3f46]" />
               <View className="flex-row items-center justify-between"><AppText className="text-sm text-summary-muted">Gastado <AppText className="font-semibold text-white">{formatCurrency(totalSpent)}</AppText></AppText><AppText className="text-sm text-summary-muted">Sin asignar <AppText className="font-semibold text-white">{formatCurrency(unassigned)}</AppText></AppText></View>
-            </Card>
-            <View className="flex-row gap-3">
+            </Card>}
+            {!isSetup && <View className="flex-row gap-3">
               {(state.data.members.length ? state.data.members : [{ user_id: 'david', display_name: 'David', color: '#2563EB' }, { user_id: 'esposa', display_name: 'Esposa', color: '#DB2777' }]).map((member) => <IncomeCard key={member.user_id} owner={member.display_name} amount={formatCurrency(incomesByUser.get(member.user_id) ?? 0)} colorClassName="bg-app-muted" color={member.color} />)}
-            </View>
+            </View>}
             <View className="flex-row items-center justify-between pt-1"><AppText className="text-base font-bold text-app-ink">Rubros</AppText><Link href={{ pathname: '/plan', params: { month } }} asChild><Pressable className="rounded-full px-2 py-1"><AppText className="text-sm font-semibold text-app-muted">Editar plan</AppText></Pressable></Link></View>
             {state.data.budgets.length === 0 && <Card className="rounded-3xl bg-app-surface p-4"><AppText className="text-sm text-app-muted">Agrega un rubro para comenzar a planear.</AppText></Card>}
             <View className="gap-2.5">{state.data.budgets.map((budget) => {

@@ -24,11 +24,15 @@ function greeting(date: Date) {
   return 'Buenas noches';
 }
 
-function daysLeftInCurrentMonth(month: string, today: Date) {
+function monthChipLabel(month: string, today: Date) {
   const [year, monthNumber] = month.split('-').map(Number);
-  if (year !== today.getFullYear() || monthNumber !== today.getMonth() + 1) return null;
-  const lastDay = new Date(year, monthNumber, 0).getDate();
-  return lastDay - today.getDate();
+  const todayStart = new Date(today.getFullYear(), today.getMonth(), today.getDate());
+  const selectedStart = new Date(year, monthNumber - 1, 1);
+  const daysUntilStart = Math.round((selectedStart.getTime() - todayStart.getTime()) / 86_400_000);
+  if (daysUntilStart > 0) return `Empieza en ${daysUntilStart} días`;
+  if (daysUntilStart < 0) return null;
+  const daysLeft = new Date(year, monthNumber, 0).getDate() - today.getDate();
+  return daysLeft === 0 ? 'Último día' : `Faltan ${daysLeft} días`;
 }
 
 export function HomeHeader({ name, members, month, onMonthChange }: HomeHeaderProps) {
@@ -38,7 +42,7 @@ export function HomeHeader({ name, members, month, onMonthChange }: HomeHeaderPr
     day: 'numeric',
     month: 'long',
   }).format(now).replace(',', ''));
-  const daysLeft = daysLeftInCurrentMonth(month, now);
+  const monthChip = monthChipLabel(month, now);
 
   return (
     <View className="gap-4 pb-1">
@@ -63,26 +67,24 @@ export function HomeHeader({ name, members, month, onMonthChange }: HomeHeaderPr
         </View>
       </View>
 
-      <View className="flex-row items-center justify-between gap-2">
-        <View className="h-11 flex-row items-center rounded-full bg-app-surface px-1">
+      <View className="flex-row items-center gap-2">
+        <View className="h-11 min-w-0 flex-1 flex-row items-center rounded-full bg-app-surface px-1">
           <IconButton
             label="Mes anterior"
             symbol={{ ios: 'chevron.left', android: 'chevron_left', web: 'chevron_left' }}
             onPress={() => onMonthChange(shiftMonth(month, -1))}
           />
-          <AppText className="min-w-[118px] text-center text-base font-semibold text-app-ink">{getMonthLabel(month)}</AppText>
+          <AppText className="min-w-0 flex-1 text-center text-base font-semibold text-app-ink">{getMonthLabel(month)}</AppText>
           <IconButton
             label="Mes siguiente"
             symbol={{ ios: 'chevron.right', android: 'chevron_right', web: 'chevron_right' }}
             onPress={() => onMonthChange(shiftMonth(month, 1))}
           />
         </View>
-        {daysLeft !== null && (
+        {monthChip && (
           <View className="h-8 flex-row items-center gap-1.5 rounded-full bg-app-surface px-3">
             <View className="h-2 w-2 rounded-full bg-status-good-bar" />
-            <AppText className="text-xs font-medium text-app-ink">
-              {daysLeft === 0 ? 'Último día' : `Faltan ${daysLeft} días`}
-            </AppText>
+            <AppText className="text-xs font-medium text-app-ink">{monthChip}</AppText>
           </View>
         )}
       </View>
