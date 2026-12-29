@@ -1,4 +1,5 @@
 import { Link, Stack } from 'expo-router';
+import { Image } from 'expo-image';
 import { useEffect, useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, TextInput, View } from 'react-native';
 
@@ -73,7 +74,21 @@ export default function ExpensesScreen() {
 
   return <><Stack.Screen options={{ headerShown: false }} /><View className="flex-1 bg-app-background"><ScrollView contentInsetAdjustmentBehavior="automatic" keyboardShouldPersistTaps="handled" contentContainerStyle={{ gap: 14, paddingHorizontal: 18, paddingTop: 8, paddingBottom: 24 }}>
     <MonthSelector month={month} onMonthChange={setMonth} />
-    <Card className="gap-1 rounded-3xl bg-summary-background p-5"><AppText className="text-sm text-summary-muted">{getMonthLabel(month)}</AppText><AppText className="text-3xl font-bold text-white">{formatCurrency(total)}</AppText><AppText className="text-xs text-summary-muted">{expenses.length} gastos registrados</AppText></Card>
+    <Card className="min-h-[142px] flex-row items-center justify-between gap-3 rounded-3xl bg-summary-background p-4">
+      <View className="min-w-0 flex-1 gap-1">
+        <AppText className="text-sm text-summary-muted">Total de {getMonthLabel(month)}</AppText>
+        <AppText className="text-3xl font-bold text-white">{formatCurrency(total)}</AppText>
+        <AppText className="text-xs text-summary-muted">{expenses.length} gastos registrados</AppText>
+      </View>
+      <View className="h-[108px] w-[108px] items-center justify-center overflow-hidden rounded-2xl bg-app-surface p-1">
+        <Image
+          source={require('@/public/gasto.svg')}
+          contentFit="contain"
+          accessibilityLabel="Ilustración de registro de gastos"
+          style={{ width: '100%', height: '100%' }}
+        />
+      </View>
+    </Card>
     {state.status === 'loading' && <Card className="items-center gap-3 rounded-3xl bg-app-surface p-8"><ActivityIndicator color="#18181b" /><AppText className="text-sm text-app-muted">Cargando gastos…</AppText></Card>}
     {state.status === 'empty' && <Card className="rounded-3xl bg-app-surface p-4"><AppText className="text-sm text-app-muted">Inicia sesión y configura tu hogar para ver los gastos.</AppText></Card>}
     {state.status === 'error' && <Card className="gap-3 rounded-3xl bg-app-surface p-4"><AppText className="font-semibold text-app-ink">No pudimos cargar los gastos</AppText><AppText className="text-sm text-app-muted">{state.message}</AppText><Pressable onPress={() => setReload((value) => value + 1)}><AppText className="font-semibold text-app-ink">Reintentar</AppText></Pressable></Card>}

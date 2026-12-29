@@ -121,12 +121,12 @@ export default function Index() {
             </View>
           </View>
 
-          <View className="h-[112px] w-full items-center justify-center overflow-hidden rounded-3xl bg-app-surface px-4">
+          <View className="h-[104px] w-full items-center justify-center overflow-hidden rounded-3xl bg-app-surface">
             <Image
               source={require('@/public/budget.svg')}
               contentFit="contain"
               accessibilityLabel="Ilustración de una persona organizando su presupuesto"
-              style={{ width: '100%', height: '100%' }}
+              style={{ width: '76%', height: '88%' }}
             />
           </View>
 
