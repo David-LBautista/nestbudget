@@ -1,7 +1,7 @@
 import DateTimePicker from '@react-native-community/datetimepicker';
 import { SymbolView } from 'expo-symbols';
 import { useState } from 'react';
-import { Modal, Platform, Pressable, ScrollView, TextInput, View, type TextInputProps } from 'react-native';
+import { Modal, Platform, Pressable, ScrollView, TextInput, View, useWindowDimensions, type TextInputProps } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { AppText } from '@/components/ui/app-text';
@@ -44,6 +44,7 @@ function shortDate(date: Date) {
 
 export function AddIncomeSheet({ visible, initialMonth, initial, onClose, onSave }: AddIncomeSheetProps) {
   const insets = useSafeAreaInsets();
+  const { height: windowHeight } = useWindowDimensions();
   const { showToast } = useToast();
   const initialDate = fromIso(initial?.received_on);
   const receivedMonth = toMonthKey(initialDate);
@@ -96,10 +97,10 @@ export function AddIncomeSheet({ visible, initialMonth, initial, onClose, onSave
       <View className="flex-1 justify-end px-3" style={{ paddingBottom: Math.max(insets.bottom, 14) }}>
         <Pressable accessibilityLabel="Cerrar panel de ingreso" onPress={onClose} className="absolute inset-0 bg-black/40" />
         <View
-          className="max-h-[90%] overflow-hidden rounded-[20px] bg-app-surface"
-          style={{ maxHeight: '90%', zIndex: 1 }}
+          className="w-full overflow-hidden rounded-[20px] bg-app-surface"
+          style={{ maxHeight: windowHeight * 0.9, zIndex: 1 }}
         >
-          <ScrollView keyboardShouldPersistTaps="handled" style={{ flex: 1 }} contentContainerStyle={{ gap: 8, paddingHorizontal: 14, paddingTop: 7, paddingBottom: 14 }}>
+          <ScrollView keyboardShouldPersistTaps="handled" style={{ maxHeight: windowHeight * 0.9 }} contentContainerStyle={{ gap: 8, paddingHorizontal: 14, paddingTop: 7, paddingBottom: 14 }}>
             <View className="mb-1 h-1 w-10 self-center rounded-full bg-app-divider" />
             <View className="flex-row items-center justify-between">
               <View className="min-w-0 flex-1">
