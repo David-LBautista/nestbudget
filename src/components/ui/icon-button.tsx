@@ -14,7 +14,7 @@ export function IconButton({ label, symbol, ...props }: IconButtonProps) {
       className="h-10 w-10 items-center justify-center rounded-full active:bg-app-divider"
       {...props}
     >
-      <SymbolView name={symbol} size={20} tintColor="#111318" />
+      <SymbolView name={symbol} size={20} tintColor="#18181b" />
     </Pressable>
   );
 }

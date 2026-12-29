@@ -4,20 +4,29 @@
 @import "nativewind/theme";
 
 :root {
-  --app-background: #f4f3f5;
+  --app-background: #f4f4f5;
   --app-surface: #ffffff;
-  --app-ink: #111318;
-  --app-muted: #667085;
-  --app-divider: #e9e8ec;
-  --summary-background: #191a1e;
-  --summary-muted: #d5d7de;
+  --app-ink: #18181b;
+  --app-muted: #52525b;
+  --app-divider: #e4e4e7;
+  --summary-background: #18181b;
+  --summary-muted: #d4d4d8;
+  --progress-track-dark: #3f3f46;
   --member-david: #2563eb;
-  --member-spouse: #df2676;
-  --budget-home: #f05a13;
-  --budget-veracruz: #0e9b8e;
-  --budget-savings: #7a3cf0;
-  --status-good: #00875a;
-  --status-warning: #e45d12;
+  --member-spouse: #db2777;
+  --budget-home: #ea580c;
+  --budget-home-soft: #ffedd5;
+  --budget-veracruz: #0d9488;
+  --budget-veracruz-soft: #ccfbf1;
+  --budget-savings: #7c3aed;
+  --budget-savings-soft: #ede9fe;
+  --status-good-bar: #16a34a;
+  --status-good: #15803d;
+  --status-near-bar: #d97706;
+  --status-near: #b45309;
+  --status-over-bar: #dc2626;
+  --status-over: #b91c1c;
+  --font-inter: Inter;
 }
 
 @theme inline {
@@ -31,8 +40,16 @@
   --color-member-david: var(--member-david);
   --color-member-spouse: var(--member-spouse);
   --color-budget-home: var(--budget-home);
+  --color-budget-home-soft: var(--budget-home-soft);
   --color-budget-veracruz: var(--budget-veracruz);
+  --color-budget-veracruz-soft: var(--budget-veracruz-soft);
   --color-budget-savings: var(--budget-savings);
+  --color-budget-savings-soft: var(--budget-savings-soft);
+  --color-status-good-bar: var(--status-good-bar);
   --color-status-good: var(--status-good);
-  --color-status-warning: var(--status-warning);
+  --color-status-near-bar: var(--status-near-bar);
+  --color-status-near: var(--status-near);
+  --color-status-over-bar: var(--status-over-bar);
+  --color-status-over: var(--status-over);
+  --font-sans: var(--font-inter);
 }

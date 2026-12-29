@@ -3,13 +3,15 @@ import { View } from 'react-native';
 type ProgressBarProps = {
   value: number;
   colorClassName: string;
+  color?: string;
   trackClassName?: string;
 };
 
 export function ProgressBar({
   value,
   colorClassName,
-  trackClassName = 'bg-app-divider',
+  color,
+  trackClassName = 'bg-app-background',
 }: ProgressBarProps) {
   const boundedValue = Math.min(100, Math.max(0, value));
 
@@ -21,7 +23,7 @@ export function ProgressBar({
     >
       <View
         className={`h-full rounded-full ${colorClassName}`}
-        style={{ width: `${boundedValue}%` }}
+        style={{ width: `${boundedValue}%`, ...(color ? { backgroundColor: color } : {}) }}
       />
     </View>
   );
