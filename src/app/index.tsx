@@ -74,7 +74,7 @@ export default function Index() {
       if (failed?.error) throw failed.error;
       const savingsIds = (results[1].data ?? []).filter((budget) => budget.is_savings).map((budget) => budget.id);
       const savingsResult = savingsIds.length
-        ? await supabase.from('monthly_spending').select('budget_id, total').eq('household_id', context.householdId).gte('month', '2027-01-01').in('budget_id', savingsIds)
+        ? await supabase.from('monthly_spending').select('budget_id, total').eq('household_id', context.householdId).in('budget_id', savingsIds)
         : { data: [], error: null };
       if (savingsResult.error) throw savingsResult.error;
       setState({ status: 'ready', data: {
