@@ -1,6 +1,5 @@
-import { Link, Stack } from 'expo-router';
+import { Stack } from 'expo-router';
 import { Image } from 'expo-image';
-import { SymbolView } from 'expo-symbols';
 import { useEffect, useState } from 'react';
 import { ActivityIndicator, Pressable, SectionList, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -233,11 +232,6 @@ export default function ExpensesScreen() {
           </Card>;
         }}
       />
-      <Link href="/expenses/new" asChild>
-        <Pressable accessibilityLabel="Registrar gasto" className="absolute right-[18px] h-[60px] w-[60px] items-center justify-center rounded-[22px] bg-summary-background shadow-lg" style={{ bottom: insets.bottom + 76 }}>
-          <SymbolView name={{ ios: 'plus', android: 'add', web: 'add' }} size={30} tintColor="#ffffff" />
-        </Pressable>
-      </Link>
       <BottomNavigation />
     </View>
   </>;

@@ -170,7 +170,6 @@ export default function Index() {
             })}</View>
           </>}
         </ScrollView>
-        <Link href="/expenses/new" asChild><Pressable accessibilityLabel="Registrar gasto" className="absolute right-[18px] h-[60px] w-[60px] items-center justify-center rounded-[22px] bg-summary-background shadow-lg" style={{ bottom: insets.bottom + 76 }}><SymbolView name={{ ios: 'plus', android: 'add', web: 'add' }} size={30} tintColor="#ffffff" /></Pressable></Link>
         <BottomNavigation />
       </View>
     </>
