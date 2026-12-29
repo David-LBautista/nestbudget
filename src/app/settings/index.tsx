@@ -43,7 +43,7 @@ export default function SettingsScreen() {
   const [budgetColorDrafts, setBudgetColorDrafts] = useState<Record<string, string>>({});
   const [categoryNameDrafts, setCategoryNameDrafts] = useState<Record<string, string>>({});
   const [categoryRecurringDrafts, setCategoryRecurringDrafts] = useState<Record<string, boolean>>({});
-  const [confirmArchiveId, setConfirmArchiveId] = useState<string | null>(null);
+  const [confirmDeleteBudgetId, setConfirmDeleteBudgetId] = useState<string | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
 
   useFocusEffect(useCallback(() => {
@@ -220,11 +220,21 @@ export default function SettingsScreen() {
     showToast('Concepto eliminado');
   }
 
-  async function toggleBudgetArchived(budget: Budget) {
-    const saved = await updateBudget(budget, { archived: !budget.archived });
-    if (!saved) return;
-    setConfirmArchiveId(null);
+  async function deleteBudget(budget: Budget) {
+    const { data, error: deleteError } = await supabase.from('budgets').delete()
+      .eq('id', budget.id).eq('household_id', householdId).select('id').maybeSingle();
+    if (deleteError) { const message = friendlyError(deleteError); setError(message); showToast(message, 'error'); return; }
+    if (!data) { const message = 'No se pudo eliminar el rubro. Revisa que sigas dentro del hogar.'; setError(message); showToast(message, 'error'); return; }
+    setBudgets((items) => items.filter((item) => item.id !== budget.id));
+    setCategories((items) => items.filter((item) => item.budget_id !== budget.id));
+    setBudgetNameDrafts((items) => { const next = { ...items }; delete next[budget.id]; return next; });
+    setBudgetColorDrafts((items) => { const next = { ...items }; delete next[budget.id]; return next; });
+    const removedCategoryIds = categories.filter((item) => item.budget_id === budget.id).map((item) => item.id);
+    setCategoryNameDrafts((items) => { const next = { ...items }; removedCategoryIds.forEach((id) => delete next[id]); return next; });
+    setCategoryRecurringDrafts((items) => { const next = { ...items }; removedCategoryIds.forEach((id) => delete next[id]); return next; });
+    setConfirmDeleteBudgetId(null);
     setOpenBudgetId(null);
+    showToast('Rubro y conceptos eliminados');
   }
 
   async function signOut() {
@@ -293,7 +303,7 @@ export default function SettingsScreen() {
                     label={budget.name}
                     dotColor={budget.color}
                     value={`${budgetCategories.length} ${budgetCategories.length === 1 ? 'concepto' : 'conceptos'}`}
-                    onPress={() => { setOpenBudgetId(expanded ? null : budget.id); setConfirmArchiveId(null); setConfirmDeleteId(null); }}
+                    onPress={() => { setOpenBudgetId(expanded ? null : budget.id); setConfirmDeleteBudgetId(null); setConfirmDeleteId(null); }}
                     expanded={expanded}
                   />
                   {expanded && <View className="gap-3 border-b border-app-divider pb-4">
@@ -312,7 +322,7 @@ export default function SettingsScreen() {
                     {budgetCategories.map((category) => <View key={category.id} className="gap-2 border-b border-app-divider py-3">
                       <View className="flex-row items-center gap-2">
                         <TextInput accessibilityLabel={`Nombre del concepto: ${category.name}`} value={categoryNameDrafts[category.id] ?? category.name} onChangeText={(value) => setCategoryNameDrafts((items) => ({ ...items, [category.id]: value }))} returnKeyType="done" className="min-w-0 flex-1 rounded-xl border border-app-divider bg-white px-3 py-2.5 text-sm font-medium text-app-ink" />
-                        <Pressable accessibilityRole="button" accessibilityLabel={`Eliminar ${category.name}`} onPress={() => { setConfirmDeleteId(category.id); setConfirmArchiveId(null); }} className="h-10 flex-row items-center gap-1 rounded-full px-2 active:bg-app-divider">
+                        <Pressable accessibilityRole="button" accessibilityLabel={`Eliminar ${category.name}`} onPress={() => { setConfirmDeleteId(category.id); setConfirmDeleteBudgetId(null); }} className="h-10 flex-row items-center gap-1 rounded-full px-2 active:bg-app-divider">
                           <SymbolView name={{ ios: 'trash', android: 'delete_outline', web: 'delete_outline' }} size={17} tintColor="#b91c1c" />
                           <AppText className="text-xs font-semibold text-status-over">Eliminar</AppText>
                         </Pressable>
@@ -334,13 +344,14 @@ export default function SettingsScreen() {
                       </View>}
                     </View>)}
                     <SettingsRow label="Agregar concepto" value="+" onPress={() => void addCategory(budget)} last />
-                    {confirmDeleteId === null && (confirmArchiveId === budget.id ? <View className="gap-2 rounded-xl bg-app-background p-3">
-                      <AppText className="text-sm font-semibold text-app-ink">¿Archivar “{budget.name}”?</AppText>
+                    {confirmDeleteId === null && (confirmDeleteBudgetId === budget.id ? <View className="gap-2 rounded-xl bg-app-background p-3">
+                      <AppText className="text-sm font-semibold text-app-ink">¿Eliminar “{budget.name}”?</AppText>
+                      <AppText className="text-xs leading-5 text-app-muted">Se borrarán este rubro, sus conceptos, planes mensuales y gastos asociados. Esta acción no se puede deshacer.</AppText>
                       <View className="flex-row justify-end gap-2">
-                        <Pressable onPress={() => setConfirmArchiveId(null)} className="rounded-lg px-3 py-2"><AppText className="text-sm font-semibold text-app-muted">Cancelar</AppText></Pressable>
-                        <Pressable onPress={() => void toggleBudgetArchived(budget)} className="rounded-lg bg-status-over px-3 py-2"><AppText className="text-sm font-semibold text-white">Archivar rubro</AppText></Pressable>
+                        <Pressable onPress={() => setConfirmDeleteBudgetId(null)} className="rounded-lg px-3 py-2"><AppText className="text-sm font-semibold text-app-muted">Cancelar</AppText></Pressable>
+                        <Pressable onPress={() => void deleteBudget(budget)} className="rounded-lg bg-status-over px-3 py-2"><AppText className="text-sm font-semibold text-white">Eliminar definitivamente</AppText></Pressable>
                       </View>
-                    </View> : <Pressable onPress={() => setConfirmArchiveId(budget.id)} className="self-start rounded-lg px-1 py-1"><AppText className="text-xs font-semibold text-status-over">Archivar rubro</AppText></Pressable>)}
+                    </View> : <Pressable onPress={() => { setConfirmDeleteBudgetId(budget.id); setConfirmDeleteId(null); }} className="self-start rounded-lg px-1 py-1"><AppText className="text-xs font-semibold text-status-over">Eliminar rubro</AppText></Pressable>)}
                   </View>}
                 </View>;
               })}
@@ -352,10 +363,17 @@ export default function SettingsScreen() {
                 const expanded = openBudgetId === budget.id;
                 const count = categories.filter((category) => category.budget_id === budget.id).length;
                 return <View key={budget.id}>
-                  <SettingsRow label={budget.name} dotColor={budget.color} value={`${count} ${count === 1 ? 'concepto' : 'conceptos'}`} tag="Archivado" onPress={() => setOpenBudgetId(expanded ? null : budget.id)} expanded={expanded} last={index === archived.length - 1 && !expanded} />
+                  <SettingsRow label={budget.name} dotColor={budget.color} value={`${count} ${count === 1 ? 'concepto' : 'conceptos'}`} tag="Archivado" onPress={() => { setOpenBudgetId(expanded ? null : budget.id); setConfirmDeleteBudgetId(null); setConfirmDeleteId(null); }} expanded={expanded} last={index === archived.length - 1 && !expanded} />
                   {expanded && <View className="gap-3 border-b border-app-divider pb-4">
-                    <AppText className="pt-2 text-sm text-app-muted">Este rubro está archivado y no aparece en los planes nuevos.</AppText>
-                    <Pressable onPress={() => void toggleBudgetArchived(budget)} className="self-start rounded-xl bg-summary-background px-4 py-2.5"><AppText className="text-sm font-semibold text-white">Restaurar rubro</AppText></Pressable>
+                    <AppText className="pt-2 text-sm text-app-muted">Este rubro ya no aparece en los planes nuevos.</AppText>
+                    {confirmDeleteBudgetId === budget.id ? <View className="gap-2 rounded-xl bg-app-background p-3">
+                      <AppText className="text-sm font-semibold text-app-ink">¿Eliminar “{budget.name}”?</AppText>
+                      <AppText className="text-xs leading-5 text-app-muted">Se borrarán este rubro, sus conceptos, planes mensuales y gastos asociados. Esta acción no se puede deshacer.</AppText>
+                      <View className="flex-row justify-end gap-2">
+                        <Pressable onPress={() => setConfirmDeleteBudgetId(null)} className="rounded-lg px-3 py-2"><AppText className="text-sm font-semibold text-app-muted">Cancelar</AppText></Pressable>
+                        <Pressable onPress={() => void deleteBudget(budget)} className="rounded-lg bg-status-over px-3 py-2"><AppText className="text-sm font-semibold text-white">Eliminar definitivamente</AppText></Pressable>
+                      </View>
+                    </View> : <Pressable onPress={() => setConfirmDeleteBudgetId(budget.id)} className="self-start rounded-xl px-1 py-2"><AppText className="text-xs font-semibold text-status-over">Eliminar rubro</AppText></Pressable>}
                   </View>}
                 </View>;
               })}
