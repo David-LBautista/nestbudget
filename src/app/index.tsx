@@ -121,17 +121,18 @@ export default function Index() {
             </View>
           </View>
 
+          <View className="h-[112px] w-full items-center justify-center overflow-hidden rounded-3xl bg-app-surface px-4">
+            <Image
+              source={require('@/public/budget.svg')}
+              contentFit="contain"
+              accessibilityLabel="Ilustración de una persona organizando su presupuesto"
+              style={{ width: '100%', height: '100%' }}
+            />
+          </View>
+
           {state.status === 'loading' && <Card className="items-center gap-3 rounded-3xl bg-app-surface p-8"><ActivityIndicator color="#18181b" /><AppText className="text-sm text-app-muted">Cargando el resumen del mes…</AppText></Card>}
           {state.status === 'error' && <Card className="gap-3 rounded-3xl bg-app-surface p-4"><AppText className="font-semibold text-app-ink">No pudimos cargar el resumen</AppText><AppText className="text-sm text-app-muted">{state.message}</AppText><Pressable onPress={() => setReload((value) => value + 1)} className="self-start rounded-xl bg-summary-background px-4 py-2.5"><AppText className="text-sm font-semibold text-white">Reintentar</AppText></Pressable></Card>}
           {(state.status === 'signed-out' || state.status === 'no-household') && <Card className="gap-4 rounded-3xl bg-app-surface p-5">
-            <View className="h-[148px] w-full items-center justify-center overflow-hidden rounded-2xl bg-app-background px-3">
-              <Image
-                source={require('@/public/budget.svg')}
-                contentFit="contain"
-                accessibilityLabel="Ilustración de una persona organizando su presupuesto"
-                style={{ width: '100%', height: '100%' }}
-              />
-            </View>
             <View className="gap-2">
               <AppText className="text-lg font-semibold text-app-ink">{state.status === 'signed-out' ? 'Inicia sesión para ver tu presupuesto' : 'Configura tu hogar para empezar'}</AppText>
               <AppText className="text-sm leading-5 text-app-muted">{state.status === 'signed-out' ? 'Tus rubros, ingresos y gastos aparecerán aquí.' : 'Crea un hogar o únete con un código de invitación.'}</AppText>
