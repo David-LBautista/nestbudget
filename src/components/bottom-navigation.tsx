@@ -49,8 +49,8 @@ export function BottomNavigation() {
       <View className="flex-row px-2 pb-1 pt-2">
         {items.slice(0, 2).map(renderItem)}
         <Pressable accessibilityRole="button" accessibilityLabel="Registrar gasto" onPress={() => router.push('/expenses/new')} className="h-14 flex-1 items-center justify-center">
-          <View className="h-[52px] w-[52px] items-center justify-center rounded-[18px] bg-summary-background shadow-lg">
-            <SymbolView name={{ ios: 'plus', android: 'add', web: 'add' }} size={28} tintColor="#ffffff" />
+          <View className="h-11 w-11 items-center justify-center rounded-full bg-summary-background">
+            <SymbolView name={{ ios: 'plus', android: 'add', web: 'add' }} size={23} tintColor="#ffffff" />
           </View>
         </Pressable>
         {items.slice(2).map(renderItem)}
