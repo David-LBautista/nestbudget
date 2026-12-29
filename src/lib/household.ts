@@ -48,5 +48,14 @@ export function localDateKey(date = new Date()) {
 }
 
 export function friendlyError(error: unknown) {
-  return error instanceof Error ? error.message : 'Ocurrió un error inesperado.';
+  if (error && typeof error === 'object') {
+    const candidate = error as { code?: unknown; message?: unknown };
+    const code = typeof candidate.code === 'string' ? candidate.code : '';
+    const message = typeof candidate.message === 'string' ? candidate.message : '';
+    if (['PGRST204', 'PGRST205', '42P01', '42703'].includes(code) || /schema cache|could not find the table|does not exist/i.test(message)) {
+      return 'Falta aplicar una o más migraciones de la base de datos. Ejecuta las migraciones del proyecto y vuelve a intentarlo.';
+    }
+    if (message) return message;
+  }
+  return 'Ocurrió un error inesperado.';
 }
