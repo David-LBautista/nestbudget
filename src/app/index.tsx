@@ -122,7 +122,6 @@ export default function Index() {
             members={data?.members ?? []}
             month={month}
             onMonthChange={setMonth}
-            remaining={totalPlanned - totalSpent}
           />
 
           {state.status === 'loading' && <Card className="items-center gap-3 rounded-3xl bg-app-surface p-8"><ActivityIndicator color="#18181b" /><AppText className="text-sm text-app-muted">Cargando el resumen del mes…</AppText></Card>}
