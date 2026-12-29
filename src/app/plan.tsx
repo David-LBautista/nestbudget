@@ -10,7 +10,8 @@ import { friendlyError, formatCurrency } from '@/lib/household';
 import { supabase } from '@/lib/supabase';
 
 type PlanItem = { id: string; category_id: string; planned_amount: number | string; category: { name: string; sort_order: number; budget: { name: string; color: string; sort_order: number } } };
-type PlanState = { status: 'loading' } | { status: 'signed-out' | 'no-household' } | { status: 'error'; message: string } | { status: 'ready'; householdId: string; items: PlanItem[] };
+type MonthSummary = { carryover: number | string; income: number | string; planned: number | string; unassigned: number | string };
+type PlanState = { status: 'loading' } | { status: 'signed-out' | 'no-household' } | { status: 'error'; message: string } | { status: 'ready'; householdId: string; items: PlanItem[]; summary: MonthSummary | null };
 type Group = { name: string; color: string; sortOrder: number; items: PlanItem[] };
 
 function groupItems(items: PlanItem[]) {
@@ -49,10 +50,14 @@ export default function MonthlyPlanScreen() {
         const householdId = member.household_id as string;
         const { error: ensureError } = await supabase.rpc('ensure_month_plan', { p_household: householdId, p_month: month });
         if (ensureError) throw ensureError;
-        const { data, error } = await supabase.from('monthly_plans').select('id, category_id, planned_amount, category:budget_categories!inner(name, sort_order, budget:budgets!inner(name, color, sort_order))').eq('household_id', householdId).eq('month', month);
-        if (error) throw error;
-        const items = ((data ?? []) as unknown as PlanItem[]).sort((a, b) => a.category.budget.sort_order - b.category.budget.sort_order || a.category.sort_order - b.category.sort_order);
-        if (active) setScreen({ status: 'ready', householdId, items });
+        const [plansResult, summaryResult] = await Promise.all([
+          supabase.from('monthly_plans').select('id, category_id, planned_amount, category:budget_categories!inner(name, sort_order, budget:budgets!inner(name, color, sort_order))').eq('household_id', householdId).eq('month', month),
+          supabase.rpc('month_summary', { p_household: householdId, p_month: month }),
+        ]);
+        if (plansResult.error) throw plansResult.error;
+        if (summaryResult.error) throw summaryResult.error;
+        const items = ((plansResult.data ?? []) as unknown as PlanItem[]).sort((a, b) => a.category.budget.sort_order - b.category.budget.sort_order || a.category.sort_order - b.category.sort_order);
+        if (active) setScreen({ status: 'ready', householdId, items, summary: summaryResult.data?.[0] ?? null });
       } catch (error) { if (active) setScreen({ status: 'error', message: friendlyError(error) }); }
     }
     void load();
@@ -70,7 +75,17 @@ export default function MonthlyPlanScreen() {
       if (error) throw error;
       const currentPlan = data.find((plan) => plan.month === month);
       if (!currentPlan) throw new Error('No encontramos el plan de este mes para guardar.');
-      setScreen((current) => current.status !== 'ready' ? current : { ...current, items: current.items.map((plan) => plan.id === item.id ? { ...plan, planned_amount: Number(currentPlan.planned_amount) } : plan) });
+      setScreen((current) => {
+        if (current.status !== 'ready') return current;
+        const items = current.items.map((plan) => plan.id === item.id ? { ...plan, planned_amount: Number(currentPlan.planned_amount) } : plan);
+        const plannedTotal = items.reduce((sum, plan) => sum + Number(plan.planned_amount), 0);
+        const summary = current.summary ? {
+          ...current.summary,
+          planned: plannedTotal,
+          unassigned: Number(current.summary.carryover) + Number(current.summary.income) - plannedTotal,
+        } : null;
+        return { ...current, items, summary };
+      });
       setDrafts((current) => { const next = { ...current }; delete next[item.id]; return next; });
     } catch (error) { setErrors((current) => ({ ...current, [item.id]: friendlyError(error) })); }
     finally { setSavingId(null); }
@@ -81,7 +96,7 @@ export default function MonthlyPlanScreen() {
 
   return <><Stack.Screen options={{ title: 'Editar plan del mes' }} /><View className="flex-1 bg-app-background"><ScrollView keyboardShouldPersistTaps="handled" contentInsetAdjustmentBehavior="automatic" contentContainerStyle={{ gap: 14, paddingHorizontal: 18, paddingTop: 8, paddingBottom: 28 }}>
     <MonthSelector month={month} onMonthChange={setMonth} />
-    {screen.status === 'ready' && <Card className="flex-row justify-between rounded-3xl bg-summary-background p-4"><View><AppText className="text-xs text-summary-muted">Conceptos</AppText><AppText className="text-lg font-bold text-white">{screen.items.length}</AppText></View><View className="items-end"><AppText className="text-xs text-summary-muted">Planeado</AppText><AppText className="text-lg font-bold text-white">{formatCurrency(planned)}</AppText></View></Card>}
+    {screen.status === 'ready' && <Card className="gap-3 rounded-3xl bg-summary-background p-4"><View className="flex-row justify-between"><View><AppText className="text-xs text-summary-muted">Ingresos</AppText><AppText className="text-base font-bold text-white">{formatCurrency(screen.summary?.income ?? 0)}</AppText></View><View className="items-end"><AppText className="text-xs text-summary-muted">Planeado · {screen.items.length} conceptos</AppText><AppText className="text-base font-bold text-white">{formatCurrency(planned)}</AppText></View></View><View className="flex-row justify-between border-t border-[#3f3f46] pt-2"><AppText className="text-xs text-summary-muted">Saldo anterior {formatCurrency(screen.summary?.carryover ?? 0)}</AppText><AppText className="text-xs font-semibold text-white">Sin asignar {formatCurrency(screen.summary?.unassigned ?? Number(screen.summary?.income ?? 0) - planned)}</AppText></View></Card>}
     <Card className="gap-1 rounded-2xl bg-app-surface p-4"><AppText className="text-sm font-semibold text-app-ink">Todos los conceptos se editan por mes</AppText><AppText className="text-sm leading-5 text-app-muted">Un mes nuevo copia el plan más reciente. Decide si el cambio aplica a este mes o también a los siguientes.</AppText></Card>
     {screen.status === 'loading' && <Card className="items-center gap-3 rounded-3xl bg-app-surface p-8"><ActivityIndicator color="#18181b" /><AppText className="text-sm text-app-muted">Cargando el plan…</AppText></Card>}
     {screen.status === 'signed-out' && <Card className="gap-3 rounded-3xl bg-app-surface p-4"><AppText className="font-semibold text-app-ink">Inicia sesión para editar el plan</AppText><Link href="/login" asChild><Pressable className="self-start rounded-xl bg-summary-background px-4 py-3"><AppText className="text-sm font-semibold text-white">Iniciar sesión</AppText></Pressable></Link></Card>}

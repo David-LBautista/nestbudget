@@ -21,7 +21,8 @@ type Budget = { id: string; name: string; color: string; icon: string | null; is
 type Category = { id: string; budget_id: string; name: string; planned_amount: number | string; sort_order: number };
 type Expense = { budget_id: string; amount: number | string };
 type Income = { user_id: string; amount: number | string };
-type DashboardData = { members: Member[]; budgets: Budget[]; categories: Category[]; plans: { category_id: string; planned_amount: number | string }[]; expenses: Expense[]; savingsBalances: { budget_id: string; total: number | string }[]; incomes: Income[] };
+type MonthSummary = { carryover: number | string; income: number | string; planned: number | string; spent: number | string; unassigned: number | string };
+type DashboardData = { members: Member[]; budgets: Budget[]; categories: Category[]; plans: { category_id: string; planned_amount: number | string }[]; expenses: Expense[]; savingsBalances: { budget_id: string; total: number | string }[]; incomes: Income[]; summary: MonthSummary | null };
 
 const fallbackDepartmentColors: Record<string, { strong: string; soft: string; icon: string }> = {
   'Casa La Perla': { strong: '#ea580c', soft: '#ffedd5', icon: 'house.fill' },
@@ -65,17 +66,18 @@ export default function Index() {
         supabase.from('monthly_plans').select('category_id, planned_amount').eq('household_id', context.householdId).eq('month', month),
         supabase.from('expenses').select('budget_id, amount').eq('household_id', context.householdId).gte('spent_on', start).lte('spent_on', end),
         supabase.from('monthly_incomes').select('user_id, amount').eq('household_id', context.householdId).eq('month', month),
+        supabase.rpc('month_summary', { p_household: context.householdId, p_month: month }),
       ]);
       const failed = results.find((result) => result.error);
       if (failed?.error) throw failed.error;
       const savingsIds = (results[1].data ?? []).filter((budget) => budget.is_savings).map((budget) => budget.id);
       const savingsResult = savingsIds.length
-        ? await supabase.from('monthly_spending').select('budget_id, total').eq('household_id', context.householdId).in('budget_id', savingsIds)
+        ? await supabase.from('monthly_spending').select('budget_id, total').eq('household_id', context.householdId).gte('month', '2027-01-01').in('budget_id', savingsIds)
         : { data: [], error: null };
       if (savingsResult.error) throw savingsResult.error;
       setState({ status: 'ready', data: {
         members: results[0].data ?? [], budgets: results[1].data ?? [], categories: results[2].data ?? [],
-        plans: results[3].data ?? [], expenses: results[4].data ?? [], savingsBalances: savingsResult.data ?? [], incomes: results[5].data ?? [],
+        plans: results[3].data ?? [], expenses: results[4].data ?? [], savingsBalances: savingsResult.data ?? [], incomes: results[5].data ?? [], summary: results[6].data?.[0] ?? null,
       } });
     } catch (error) {
       setState({ status: 'error', message: friendlyError(error) });
@@ -87,13 +89,15 @@ export default function Index() {
   useEffect(() => { void load(); }, [load, reload]);
 
   const data = state.status === 'ready' ? state.data : null;
-  const totalIncome = data?.incomes.reduce((sum, income) => sum + Number(income.amount), 0) ?? 0;
-  const totalSpent = data?.expenses.reduce((sum, expense) => sum + Number(expense.amount), 0) ?? 0;
+  const totalIncome = Number(data?.summary?.income ?? data?.incomes.reduce((sum, income) => sum + Number(income.amount), 0) ?? 0);
+  const totalSpent = Number(data?.summary?.spent ?? data?.expenses.reduce((sum, expense) => sum + Number(expense.amount), 0) ?? 0);
   const planAmounts = new Map((data?.plans ?? []).map((plan) => [plan.category_id, Number(plan.planned_amount)]));
-  const categoryPlanTotal = data?.categories.reduce((sum, category) => sum + (planAmounts.get(category.id) ?? Number(category.planned_amount)), 0) ?? 0;
+  const activeBudgetIds = new Set(data?.budgets.map((budget) => budget.id) ?? []);
+  const categoryPlanTotal = data?.categories.filter((category) => activeBudgetIds.has(category.budget_id)).reduce((sum, category) => sum + (planAmounts.get(category.id) ?? Number(category.planned_amount)), 0) ?? 0;
   const totalPlanned = categoryPlanTotal;
-  const remaining = totalPlanned - totalSpent;
-  const unassigned = totalIncome - totalPlanned;
+  const carryover = Number(data?.summary?.carryover ?? 0);
+  const remaining = carryover + totalIncome - totalSpent;
+  const unassigned = Number(data?.summary?.unassigned ?? carryover + totalIncome - totalPlanned);
   const budgetSpending = new Map<string, number>();
   data?.expenses.forEach((expense) => budgetSpending.set(expense.budget_id, (budgetSpending.get(expense.budget_id) ?? 0) + Number(expense.amount)));
   const savingsBalances = new Map<string, number>();
@@ -124,6 +128,7 @@ export default function Index() {
               <AppText className="text-sm text-summary-muted">{remaining >= 0 ? 'Les queda este mes' : 'Se pasaron del plan'}</AppText>
               <AppText className="text-[38px] font-bold leading-[42px] tracking-tight text-white">{formatCurrency(remaining)}</AppText>
               <AppText className="text-sm text-summary-muted">de {formatCurrency(totalPlanned)} presupuestados</AppText>
+              {carryover > 0 && <AppText className="text-xs text-summary-muted">Saldo anterior {formatCurrency(carryover)}</AppText>}
               <ProgressBar value={totalPlanned ? totalSpent / totalPlanned * 100 : 0} colorClassName="bg-white" trackClassName="bg-[#3f3f46]" />
               <View className="flex-row items-center justify-between"><AppText className="text-sm text-summary-muted">Gastado <AppText className="font-semibold text-white">{formatCurrency(totalSpent)}</AppText></AppText><AppText className="text-sm text-summary-muted">Sin asignar <AppText className="font-semibold text-white">{formatCurrency(unassigned)}</AppText></AppText></View>
             </Card>
