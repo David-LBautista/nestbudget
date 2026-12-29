@@ -1,4 +1,5 @@
 import { Link, Stack, router, useFocusEffect } from 'expo-router';
+import { Image } from 'expo-image';
 import { SymbolView } from 'expo-symbols';
 import { useCallback, useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, View } from 'react-native';
@@ -126,12 +127,22 @@ export default function Index() {
 
           {state.status === 'loading' && <Card className="items-center gap-3 rounded-3xl bg-app-surface p-8"><ActivityIndicator color="#18181b" /><AppText className="text-sm text-app-muted">Cargando el resumen del mes…</AppText></Card>}
           {state.status === 'error' && <Card className="gap-3 rounded-3xl bg-app-surface p-4"><AppText className="font-semibold text-app-ink">No pudimos cargar el resumen</AppText><AppText className="text-sm text-app-muted">{state.message}</AppText><Pressable onPress={() => void load()} className="self-start rounded-xl bg-summary-background px-4 py-2.5"><AppText className="text-sm font-semibold text-white">Reintentar</AppText></Pressable></Card>}
-          {state.status === 'no-household' && <Card className="gap-4 rounded-3xl bg-app-surface p-5">
-            <View className="gap-2">
-              <AppText className="text-lg font-semibold text-app-ink">Configura tu hogar para empezar</AppText>
-              <AppText className="text-sm leading-5 text-app-muted">Crea un hogar o únete con un código de invitación.</AppText>
+          {state.status === 'no-household' && <Card className="items-center overflow-hidden rounded-[28px] bg-app-surface px-5 pb-6 pt-5">
+            <Image
+              source={require('@/public/home_settings.svg')}
+              accessibilityLabel="Ilustración para configurar el hogar"
+              contentFit="contain"
+              style={{ width: '100%', height: 220 }}
+            />
+            <View className="w-full items-center gap-2 pt-2">
+              <AppText className="text-center text-xl font-bold text-app-ink">Todo empieza en casa</AppText>
+              <AppText className="max-w-[280px] text-center text-sm leading-5 text-app-muted">
+                Crea un hogar compartido o únete con un código de invitación.
+              </AppText>
             </View>
-            <Pressable onPress={() => router.push('/welcome')} className="self-start rounded-xl bg-summary-background px-4 py-3"><AppText className="text-sm font-semibold text-white">Continuar</AppText></Pressable>
+            <Pressable onPress={() => router.push('/welcome')} className="mt-5 w-full items-center rounded-2xl bg-summary-background px-5 py-3.5 active:opacity-80">
+              <AppText className="text-sm font-semibold text-white">Continuar</AppText>
+            </Pressable>
           </Card>}
 
           {state.status === 'ready' && <>
