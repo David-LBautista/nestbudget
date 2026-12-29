@@ -315,25 +315,32 @@ export default function SettingsScreen() {
                       <AppText className="text-xs font-medium text-app-muted">Color</AppText>
                       <View className="flex-row flex-wrap gap-3">{budgetColors.map((color) => <Pressable key={color} accessibilityRole="radio" accessibilityState={{ selected: (budgetColorDrafts[budget.id] ?? budget.color).toUpperCase() === color }} accessibilityLabel={`Color ${color}`} onPress={() => setBudgetColorDrafts((items) => ({ ...items, [budget.id]: color }))} className={`h-8 w-8 rounded-full ${(budgetColorDrafts[budget.id] ?? budget.color).toUpperCase() === color ? 'border-[3px] border-app-ink' : ''}`} style={{ backgroundColor: color }} />)}</View>
                     </View>
-                    <Pressable onPress={() => void saveBudgetChanges(budget)} disabled={(budgetNameDrafts[budget.id] ?? budget.name).trim() === budget.name && (budgetColorDrafts[budget.id] ?? budget.color) === budget.color} className="min-h-11 items-center justify-center rounded-xl bg-summary-background px-4 disabled:opacity-40">
-                      <AppText className="text-sm font-semibold text-white">Guardar rubro</AppText>
-                    </Pressable>
+                    {((budgetNameDrafts[budget.id] ?? budget.name).trim() !== budget.name || (budgetColorDrafts[budget.id] ?? budget.color) !== budget.color) && (
+                      <View className="flex-row justify-end">
+                        <Pressable onPress={() => void saveBudgetChanges(budget)} className="rounded-lg border border-app-divider bg-app-background px-4 py-2 active:opacity-60">
+                          <AppText className="text-xs font-semibold text-app-ink">Guardar cambios</AppText>
+                        </Pressable>
+                      </View>
+                    )}
                     <AppText className="pt-1 text-xs font-semibold uppercase tracking-wide text-app-muted">Conceptos</AppText>
                     {budgetCategories.map((category) => <View key={category.id} className="gap-2 border-b border-app-divider py-3">
                       <View className="flex-row items-center gap-2">
                         <TextInput accessibilityLabel={`Nombre del concepto: ${category.name}`} value={categoryNameDrafts[category.id] ?? category.name} onChangeText={(value) => setCategoryNameDrafts((items) => ({ ...items, [category.id]: value }))} returnKeyType="done" className="min-w-0 flex-1 rounded-xl border border-app-divider bg-white px-3 py-2.5 text-sm font-medium text-app-ink" />
-                        <Pressable accessibilityRole="button" accessibilityLabel={`Eliminar ${category.name}`} onPress={() => { setConfirmDeleteId(category.id); setConfirmDeleteBudgetId(null); }} className="h-10 flex-row items-center gap-1 rounded-full px-2 active:bg-app-divider">
-                          <SymbolView name={{ ios: 'trash', android: 'delete_outline', web: 'delete_outline' }} size={17} tintColor="#b91c1c" />
-                          <AppText className="text-xs font-semibold text-status-over">Eliminar</AppText>
+                        <Pressable accessibilityRole="button" accessibilityLabel={`Eliminar ${category.name}`} onPress={() => { setConfirmDeleteId(category.id); setConfirmDeleteBudgetId(null); }} className="h-10 w-10 items-center justify-center rounded-full active:bg-app-divider">
+                          <SymbolView name={{ ios: 'trash', android: 'delete_outline', web: 'delete_outline' }} size={18} tintColor="#b91c1c" />
                         </Pressable>
                       </View>
-                      <Pressable onPress={() => setCategoryRecurringDrafts((items) => ({ ...items, [category.id]: !(items[category.id] ?? category.is_recurring) }))} accessibilityRole="switch" accessibilityState={{ checked: categoryRecurringDrafts[category.id] ?? category.is_recurring }} className="min-h-10 flex-row items-center justify-between px-1 active:opacity-70">
-                        <AppText className="text-xs font-medium text-app-muted">{(categoryRecurringDrafts[category.id] ?? category.is_recurring) ? 'Se repite cada mes' : 'Una vez'}</AppText>
-                        <View className={`h-6 w-11 justify-center rounded-full px-0.5 ${(categoryRecurringDrafts[category.id] ?? category.is_recurring) ? 'bg-summary-background' : 'bg-app-divider'}`}><View className={`h-5 w-5 rounded-full bg-white ${(categoryRecurringDrafts[category.id] ?? category.is_recurring) ? 'self-end' : 'self-start'}`} /></View>
+                      <Pressable onPress={() => setCategoryRecurringDrafts((items) => ({ ...items, [category.id]: !(items[category.id] ?? category.is_recurring) }))} accessibilityRole="switch" accessibilityState={{ checked: categoryRecurringDrafts[category.id] ?? category.is_recurring }} className="min-h-9 flex-row items-center justify-between rounded-lg px-1 active:opacity-70">
+                        <AppText className="text-xs font-medium text-app-muted">Repetir cada mes</AppText>
+                        <View className={`h-5 w-9 justify-center rounded-full px-0.5 ${(categoryRecurringDrafts[category.id] ?? category.is_recurring) ? 'bg-summary-background' : 'bg-app-divider'}`}><View className={`h-4 w-4 rounded-full bg-white ${(categoryRecurringDrafts[category.id] ?? category.is_recurring) ? 'self-end' : 'self-start'}`} /></View>
                       </Pressable>
-                      <Pressable onPress={() => void saveCategoryChanges(category)} disabled={(categoryNameDrafts[category.id] ?? category.name).trim() === category.name && (categoryRecurringDrafts[category.id] ?? category.is_recurring) === category.is_recurring} className="min-h-10 items-center justify-center rounded-xl bg-summary-background px-4 disabled:opacity-40">
-                        <AppText className="text-sm font-semibold text-white">Guardar concepto</AppText>
-                      </Pressable>
+                      {((categoryNameDrafts[category.id] ?? category.name).trim() !== category.name || (categoryRecurringDrafts[category.id] ?? category.is_recurring) !== category.is_recurring) && (
+                        <View className="flex-row justify-end">
+                          <Pressable onPress={() => void saveCategoryChanges(category)} className="rounded-lg border border-app-divider bg-app-background px-4 py-2 active:opacity-60">
+                            <AppText className="text-xs font-semibold text-app-ink">Guardar cambios</AppText>
+                          </Pressable>
+                        </View>
+                      )}
                       {confirmDeleteId === category.id && <View className="gap-2 rounded-xl bg-app-background p-3">
                         <AppText className="text-sm font-semibold text-app-ink">¿Eliminar “{category.name}”?</AppText>
                         <AppText className="text-xs leading-5 text-app-muted">Se quitará de los planes mensuales. Los gastos anteriores conservarán su historial.</AppText>
