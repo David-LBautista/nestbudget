@@ -1,35 +1,42 @@
-import { Stack, router } from 'expo-router';
-import { Image } from 'expo-image';
-import { useEffect, useState } from 'react';
-import { ActivityIndicator, Pressable, ScrollView, TextInput, View, type TextInputEndEditingEvent } from 'react-native';
+import { Stack, router, useFocusEffect } from 'expo-router';
+import * as Clipboard from 'expo-clipboard';
+import { useCallback, useState } from 'react';
+import { ActivityIndicator, Modal, Pressable, ScrollView, TextInput, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { BottomNavigation } from '@/components/bottom-navigation';
+import { Avatar } from '@/components/ui/avatar';
+import { SettingsGroup, SettingsRow } from '@/components/settings-row';
 import { AppText } from '@/components/ui/app-text';
 import { Card } from '@/components/ui/card';
-import { friendlyError, getHouseholdContext } from '@/lib/household';
+import { formatCurrency, friendlyError, getHouseholdContext } from '@/lib/household';
 import { supabase } from '@/lib/supabase';
 
 type Member = { household_id: string; user_id: string; display_name: string; color: string };
 type Budget = { id: string; name: string; color: string; archived: boolean; is_savings: boolean; goal_amount: number | null };
-type Category = { id: string; budget_id: string; household_id: string; name: string; planned_amount: number | string; is_recurring: boolean };
-const personColors = ['#2563EB', '#DB2777'];
-const departmentColors = ['#EA580C', '#0D9488', '#7C3AED'];
-const inputText = (event: TextInputEndEditingEvent) => event.nativeEvent.text;
+type Category = { id: string; budget_id: string; is_recurring: boolean };
+
+const personColors = ['#2563EB', '#DB2777', '#0D9488', '#7C3AED'];
 
 export default function SettingsScreen() {
+  const insets = useSafeAreaInsets();
   const [members, setMembers] = useState<Member[]>([]);
+  const [currentUserId, setCurrentUserId] = useState('');
   const [budgets, setBudgets] = useState<Budget[]>([]);
-  const [budgetNameDrafts, setBudgetNameDrafts] = useState<Record<string, string>>({});
   const [categories, setCategories] = useState<Category[]>([]);
   const [householdId, setHouseholdId] = useState('');
   const [inviteCode, setInviteCode] = useState('');
   const [state, setState] = useState<'loading' | 'empty' | 'ready' | 'error'>('loading');
   const [error, setError] = useState('');
   const [reload, setReload] = useState(0);
-  const [deleteCategoryId, setDeleteCategoryId] = useState<string | null>(null);
+  const [editor, setEditor] = useState<'profile' | 'goal' | null>(null);
+  const [profileName, setProfileName] = useState('');
+  const [goalDraft, setGoalDraft] = useState('');
+  const [copied, setCopied] = useState(false);
 
-  useEffect(() => {
+  useFocusEffect(useCallback(() => {
     let active = true;
+    if (reload > 0) setError('');
     async function load() {
       setState('loading');
       try {
@@ -38,99 +45,173 @@ export default function SettingsScreen() {
         const [membersResult, budgetsResult, categoriesResult, householdResult] = await Promise.all([
           supabase.from('household_members').select('household_id, user_id, display_name, color').eq('household_id', context.householdId),
           supabase.from('budgets').select('id, name, color, archived, is_savings, goal_amount').eq('household_id', context.householdId).order('sort_order'),
-          supabase.from('budget_categories').select('id, budget_id, household_id, name, planned_amount, is_recurring').eq('household_id', context.householdId).order('sort_order'),
+          supabase.from('budget_categories').select('id, budget_id, is_recurring').eq('household_id', context.householdId).order('sort_order'),
           supabase.from('households').select('invite_code').eq('id', context.householdId).maybeSingle(),
         ]);
         const failure = [membersResult, budgetsResult, categoriesResult, householdResult].find((result) => result.error);
         if (failure?.error) throw failure.error;
         if (!active) return;
-        setMembers(membersResult.data ?? []); setBudgets(budgetsResult.data ?? []); setBudgetNameDrafts(Object.fromEntries((budgetsResult.data ?? []).map((budget) => [budget.id, budget.name]))); setCategories(categoriesResult.data ?? []); setHouseholdId(context.householdId); setInviteCode(householdResult.data?.invite_code ?? ''); setState('ready');
-      } catch (loadError) { if (active) { setError(friendlyError(loadError)); setState('error'); } }
+        setMembers(membersResult.data ?? []);
+        setCurrentUserId(context.userId);
+        setBudgets(budgetsResult.data ?? []);
+        setCategories(categoriesResult.data ?? []);
+        setHouseholdId(context.householdId);
+        setInviteCode(householdResult.data?.invite_code ?? '');
+        setState('ready');
+      } catch (loadError) {
+        if (active) { setError(friendlyError(loadError)); setState('error'); }
+      }
     }
     void load();
     return () => { active = false; };
-  }, [reload]);
+  }, [reload]));
 
-  async function updateMember(member: Member, patch: Partial<Pick<Member, 'display_name' | 'color'>>) {
-    const { error: updateError } = await supabase.from('household_members').update(patch).eq('household_id', member.household_id).eq('user_id', member.user_id);
+  const currentMember = members.find((member) => member.user_id === currentUserId);
+  const savingsBudget = budgets.find((budget) => budget.is_savings);
+
+  async function updateMember(patch: Partial<Pick<Member, 'display_name' | 'color'>>) {
+    if (!currentMember) return;
+    const { error: updateError } = await supabase.from('household_members').update(patch)
+      .eq('household_id', currentMember.household_id).eq('user_id', currentMember.user_id);
     if (updateError) { setError(friendlyError(updateError)); return; }
-    setReload((value) => value + 1);
+    setMembers((items) => items.map((member) => member.user_id === currentMember.user_id ? { ...member, ...patch } : member));
   }
 
-  async function updateBudget(budget: Budget, patch: Partial<Pick<Budget, 'name' | 'color' | 'archived' | 'goal_amount'>>) {
-    const { data, error: updateError } = await supabase.from('budgets').update(patch).eq('id', budget.id).eq('household_id', householdId).select('id').maybeSingle();
-    if (updateError) { setError(friendlyError(updateError)); return; }
-    if (!data) { setError('Supabase no actualizó el rubro. Revisa que tu usuario siga dentro del hogar.'); return; }
-    setReload((value) => value + 1);
-  }
-
-  async function saveBudgetName(budget: Budget) {
-    const name = (budgetNameDrafts[budget.id] ?? budget.name).trim();
-    if (!name) { setError('El rubro necesita un nombre.'); return; }
-    if (name === budget.name) return;
+  async function saveProfileName(value: string) {
+    const name = value.trim();
+    if (!currentMember) return;
+    if (!name) { setProfileName(currentMember.display_name); return; }
+    if (name === currentMember.display_name) return;
     setError('');
-    await updateBudget(budget, { name });
+    setProfileName(name);
+    await updateMember({ display_name: name });
   }
 
-  async function saveCategory(category: Category, name: string, amount?: string) {
-    const patch: { name: string; planned_amount?: number } = { name: name.trim() };
-    if (amount !== undefined) {
-      const numericAmount = Number(amount.replace(',', '.'));
-      if (!Number.isFinite(numericAmount) || numericAmount < 0) { setError('El monto base debe ser cero o mayor.'); return; }
-      patch.planned_amount = numericAmount;
-    }
-    if (!patch.name) { setError('El concepto necesita un nombre.'); return; }
-    const { error: updateError } = await supabase.from('budget_categories').update(patch).eq('id', category.id).eq('household_id', householdId);
+  async function saveGoal(value: string) {
+    if (!savingsBudget) return;
+    const amount = Number(value.replace(/[$,\s]/g, '').replace(',', '.'));
+    if (!Number.isFinite(amount) || amount < 0) { setError('La meta debe ser un monto de cero o mayor.'); return; }
+    const { error: updateError } = await supabase.from('budgets').update({ goal_amount: amount })
+      .eq('id', savingsBudget.id).eq('household_id', householdId);
     if (updateError) { setError(friendlyError(updateError)); return; }
-    setReload((value) => value + 1);
+    setBudgets((items) => items.map((budget) => budget.id === savingsBudget.id ? { ...budget, goal_amount: amount } : budget));
+    setGoalDraft(String(amount));
   }
 
-  async function deleteCategory(category: Category) {
-    const { error: deleteError } = await supabase.from('budget_categories').delete().eq('id', category.id).eq('household_id', householdId);
-    if (deleteError) { setError(friendlyError(deleteError)); return; }
-    setDeleteCategoryId(null);
-    setReload((value) => value + 1);
+  async function copyInviteCode() {
+    if (!inviteCode) return;
+    try {
+      await Clipboard.setStringAsync(inviteCode);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1800);
+    } catch (copyError) { setError(friendlyError(copyError)); }
   }
 
   async function addBudget() {
-    const { error: insertError } = await supabase.from('budgets').insert({ household_id: householdId, name: 'Nuevo rubro', color: '#0D9488', sort_order: budgets.length + 1 });
+    const { data, error: insertError } = await supabase.from('budgets')
+      .insert({ household_id: householdId, name: 'Nuevo rubro', color: '#EA580C', sort_order: budgets.length + 1 })
+      .select('id').single();
     if (insertError) { setError(friendlyError(insertError)); return; }
-    setReload((value) => value + 1);
+    router.push(`/settings/budget/${data.id}` as never);
   }
 
-  async function toggleCategoryRecurrence(category: Category) {
-    const { error: updateError } = await supabase.from('budget_categories').update({ is_recurring: !category.is_recurring }).eq('id', category.id).eq('household_id', householdId);
-    if (updateError) { setError(friendlyError(updateError)); return; }
-    setReload((value) => value + 1);
+  async function signOut() {
+    const { error: signOutError } = await supabase.auth.signOut();
+    if (signOutError) { setError(friendlyError(signOutError)); return; }
+    router.replace('/login');
   }
 
-  async function addCategory(budget: Budget) {
-    const { error: insertError } = await supabase.from('budget_categories').insert({ household_id: householdId, budget_id: budget.id, name: 'Nuevo concepto', planned_amount: 0, sort_order: categories.filter((category) => category.budget_id === budget.id).length + 1 });
-    if (insertError) { setError(friendlyError(insertError)); return; }
-    setReload((value) => value + 1);
+  function openProfile() {
+    setProfileName(currentMember?.display_name ?? '');
+    setError('');
+    setEditor('profile');
   }
 
-  async function signOut() { await supabase.auth.signOut(); router.replace('/login'); }
+  function openGoal() {
+    setGoalDraft(String(savingsBudget?.goal_amount ?? 0));
+    setError('');
+    setEditor('goal');
+  }
 
-  return <><Stack.Screen options={{ title: 'Ajustes' }} /><View className="flex-1 bg-app-background"><ScrollView contentInsetAdjustmentBehavior="automatic" keyboardShouldPersistTaps="handled" contentContainerStyle={{ gap: 14, paddingHorizontal: 18, paddingTop: 8, paddingBottom: 24 }}>
-    <View className="h-[104px] w-full items-center justify-center overflow-hidden rounded-3xl bg-app-surface">
-      <Image
-        source={require('@/public/settings.svg')}
-        contentFit="contain"
-        accessibilityLabel="Ilustración de configuración"
-        style={{ width: '76%', height: '88%' }}
-      />
-    </View>
-    {state === 'loading' && <Card className="items-center gap-3 rounded-3xl bg-app-surface p-8"><ActivityIndicator color="#18181b" /><AppText className="text-sm text-app-muted">Cargando ajustes…</AppText></Card>}
-    {state === 'empty' && <Card className="gap-3 rounded-3xl bg-app-surface p-4"><AppText className="font-semibold text-app-ink">Inicia sesión para configurar tu hogar</AppText><Pressable onPress={() => router.push('/login')} className="self-start rounded-xl bg-summary-background px-4 py-3"><AppText className="font-semibold text-white">Iniciar sesión</AppText></Pressable></Card>}
-    {state === 'error' && <Card className="gap-3 rounded-3xl bg-app-surface p-4"><AppText className="text-sm text-status-over">{error}</AppText><Pressable onPress={() => setReload((value) => value + 1)}><AppText className="font-semibold text-app-ink">Reintentar</AppText></Pressable></Card>}
-    {state === 'ready' && <>
-      <Card className="gap-3 rounded-3xl bg-app-surface p-4"><AppText className="text-base font-bold text-app-ink">Personas</AppText>{members.map((member) => <View key={member.user_id} className="gap-2 border-t border-app-divider pt-3"><View className="flex-row items-center gap-3"><View className="h-9 w-9 items-center justify-center rounded-full" style={{ backgroundColor: member.color }}><AppText className="font-semibold text-white">{member.display_name.slice(0, 1)}</AppText></View><TextInput accessibilityLabel="Nombre de la persona" className="min-w-0 flex-1 rounded-xl bg-app-background px-3 py-2.5 text-sm text-app-ink" onEndEditing={(event) => { if (inputText(event) !== member.display_name) void updateMember(member, { display_name: inputText(event) }); }} defaultValue={member.display_name} /></View><View className="flex-row gap-3">{personColors.map((color) => <Pressable key={color} accessibilityLabel={`Color ${color}`} onPress={() => void updateMember(member, { color })} className={`h-8 w-8 rounded-full ${member.color.toUpperCase() === color ? 'border-2 border-app-ink' : ''}`} style={{ backgroundColor: color }} />)}</View></View>)}</Card>
-      <Card className="gap-3 rounded-3xl bg-app-surface p-4"><View className="flex-row items-center justify-between"><AppText className="text-base font-bold text-app-ink">Rubros</AppText><Pressable onPress={() => void addBudget()}><AppText className="text-sm font-semibold text-app-muted">+ Agregar</AppText></Pressable></View>{budgets.map((budget) => <View key={budget.id} className="gap-2 border-t border-app-divider pt-3"><View className="flex-row items-center gap-2"><View className="h-3 w-3 rounded-full" style={{ backgroundColor: budget.color }} /><TextInput accessibilityLabel="Nombre del rubro" className="min-w-0 flex-1 rounded-xl bg-app-background px-3 py-2.5 text-sm font-semibold text-app-ink" onChangeText={(name) => setBudgetNameDrafts((current) => ({ ...current, [budget.id]: name }))} value={budgetNameDrafts[budget.id] ?? budget.name} /><Pressable disabled={(budgetNameDrafts[budget.id] ?? budget.name).trim() === budget.name} onPress={() => void saveBudgetName(budget)} className="rounded-xl bg-summary-background px-3 py-2 disabled:opacity-40"><AppText className="text-xs font-semibold text-white">Guardar</AppText></Pressable><Pressable onPress={() => void updateBudget(budget, { archived: !budget.archived })}><AppText className="text-xs text-app-muted">{budget.archived ? 'Restaurar' : 'Archivar'}</AppText></Pressable></View><View className="flex-row gap-3">{departmentColors.map((color) => <Pressable key={color} accessibilityLabel={`Color ${color}`} onPress={() => void updateBudget(budget, { color })} className={`h-8 w-8 rounded-full ${budget.color.toUpperCase() === color ? 'border-2 border-app-ink' : ''}`} style={{ backgroundColor: color }} />)}</View>{budget.is_savings && <View className="flex-row items-center gap-2"><AppText className="text-xs text-app-muted">Meta del fondo</AppText><TextInput accessibilityLabel="Meta del fondo" defaultValue={String(budget.goal_amount ?? 0)} keyboardType="decimal-pad" onEndEditing={(event) => { const amount = Number(inputText(event).replace(',', '.')); if (Number.isFinite(amount) && amount >= 0) void updateBudget(budget, { goal_amount: amount }); }} className="w-28 rounded-xl bg-app-background px-3 py-2 text-right text-sm text-app-ink" /></View>}
-        {categories.filter((category) => category.budget_id === budget.id).map((category) => <View key={category.id} className="gap-2"><View className="flex-row gap-2"><TextInput accessibilityLabel="Nombre del concepto" className="min-w-0 flex-1 rounded-xl border border-app-divider bg-white px-3 py-2 text-sm text-app-ink" defaultValue={category.name} onEndEditing={(event) => { if (inputText(event) !== category.name) void saveCategory(category, inputText(event)); }} /><TextInput accessibilityLabel="Monto base del concepto" className="w-24 rounded-xl border border-app-divider bg-white px-3 py-2 text-right text-sm text-app-ink" defaultValue={String(category.planned_amount)} keyboardType="decimal-pad" onEndEditing={(event) => { if (Number(inputText(event).replace(',', '.')) !== Number(category.planned_amount)) void saveCategory(category, category.name, inputText(event)); }} /><Pressable onPress={() => deleteCategoryId === category.id ? void deleteCategory(category) : setDeleteCategoryId(category.id)} className="px-1 py-2"><AppText className="text-xs text-status-over">{deleteCategoryId === category.id ? 'Confirmar' : 'Eliminar'}</AppText></Pressable>{deleteCategoryId === category.id && <Pressable onPress={() => setDeleteCategoryId(null)}><AppText className="text-xs text-app-muted">Cancelar</AppText></Pressable>}</View><Pressable onPress={() => void toggleCategoryRecurrence(category)} className="self-start rounded-full bg-app-background px-2.5 py-1.5"><AppText className="text-xs text-app-muted">{category.is_recurring ? 'Se repite cada mes' : 'No se repite ? inicia en $0'}</AppText></Pressable></View>)}<Pressable onPress={() => void addCategory(budget)} className="self-start rounded-xl px-1 py-1"><AppText className="text-xs font-semibold text-app-muted">+ Agregar concepto</AppText></Pressable></View>)}</Card>
-      <Card className="gap-2 rounded-3xl bg-app-surface p-4"><AppText className="text-base font-bold text-app-ink">Invitación</AppText><AppText className="text-sm text-app-muted">Comparte este código para que la otra persona se una al hogar.</AppText><View className="self-start rounded-xl bg-app-background px-4 py-3"><AppText className="text-lg font-bold tracking-widest text-app-ink">{inviteCode}</AppText></View></Card>
-      {error ? <AppText accessibilityRole="alert" className="text-sm text-status-over">{error}</AppText> : null}
-    </>}
-    <Pressable onPress={() => void signOut()} className="items-center rounded-2xl border border-app-divider bg-app-surface px-4 py-4"><AppText className="text-sm font-semibold text-status-over">Cerrar sesión</AppText></Pressable>
-  </ScrollView><BottomNavigation /></View></>;
+  return (
+    <>
+      <Stack.Screen options={{ headerShown: false }} />
+      <View className="flex-1 bg-app-background">
+        <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ gap: 18, paddingHorizontal: 18, paddingTop: insets.top + 16, paddingBottom: 24 }}>
+          <AppText className="text-2xl font-bold text-app-ink">Ajustes</AppText>
+
+          {state === 'loading' && <Card className="items-center gap-3 rounded-3xl bg-app-surface p-8"><ActivityIndicator color="#18181b" /><AppText className="text-sm text-app-muted">Cargando ajustes…</AppText></Card>}
+          {state === 'empty' && <Card className="gap-3 rounded-3xl bg-app-surface p-4"><AppText className="font-semibold text-app-ink">Inicia sesión para configurar tu hogar</AppText><Pressable onPress={() => router.push('/login')} className="self-start rounded-xl bg-summary-background px-4 py-3"><AppText className="font-semibold text-white">Iniciar sesión</AppText></Pressable></Card>}
+          {state === 'error' && <Card className="gap-3 rounded-3xl bg-app-surface p-4"><AppText className="text-sm text-status-over">{error}</AppText><Pressable onPress={() => setReload((value) => value + 1)}><AppText className="font-semibold text-app-ink">Reintentar</AppText></Pressable></Card>}
+
+          {state === 'ready' && <>
+            {currentMember && <SettingsGroup title="Tu perfil">
+              <Pressable onPress={openProfile} accessibilityRole="button" className="min-h-[60px] flex-row items-center gap-3 border-b border-app-divider active:opacity-60">
+                <Avatar initials={currentMember.display_name.slice(0, 1).toUpperCase()} label={currentMember.display_name} colorClassName="bg-app-muted" color={currentMember.color} />
+                <AppText className="min-w-0 flex-1 text-[15px] font-medium text-app-ink" numberOfLines={1}>{currentMember.display_name}</AppText>
+                <AppText className="text-sm text-app-muted">Tu color</AppText>
+                <View className="h-3 w-3 rounded-full" style={{ backgroundColor: currentMember.color }} />
+                <AppText className="text-lg text-app-muted">›</AppText>
+              </Pressable>
+            </SettingsGroup>}
+
+            <SettingsGroup title="Hogar">
+              <View className="min-h-[52px] flex-row items-center gap-2.5 border-b border-app-divider">
+                <AppText className="min-w-0 flex-1 text-[15px] font-medium text-app-ink">Código de invitación</AppText>
+                <AppText className="text-sm font-semibold tracking-widest text-app-muted">{inviteCode}</AppText>
+                <Pressable onPress={() => void copyInviteCode()} className="rounded-full bg-app-background px-3 py-2 active:opacity-60">
+                  <AppText className="text-xs font-semibold text-app-ink">{copied ? 'Copiado' : 'Copiar'}</AppText>
+                </Pressable>
+              </View>
+              {savingsBudget && <SettingsRow label="Meta del fondo de ahorro" value={formatCurrency(savingsBudget.goal_amount ?? 0)} onPress={openGoal} last />}
+            </SettingsGroup>
+
+            <SettingsGroup title="Rubros">
+              {budgets.filter((budget) => !budget.archived).map((budget) => {
+                const categoryCount = categories.filter((category) => category.budget_id === budget.id).length;
+                return <SettingsRow key={budget.id} label={budget.name} dotColor={budget.color} value={`${categoryCount} ${categoryCount === 1 ? 'concepto' : 'conceptos'}`} onPress={() => router.push(`/settings/budget/${budget.id}` as never)} />;
+              })}
+              <SettingsRow label="Agregar rubro" value="+" onPress={() => void addBudget()} last />
+            </SettingsGroup>
+
+            {budgets.some((budget) => budget.archived) && <SettingsGroup title="Rubros archivados">
+              {budgets.filter((budget) => budget.archived).map((budget, index, archived) => <SettingsRow key={budget.id} label={budget.name} dotColor={budget.color} tag="Archivado" onPress={() => router.push(`/settings/budget/${budget.id}` as never)} last={index === archived.length - 1} />)}
+            </SettingsGroup>}
+
+            {error ? <AppText accessibilityRole="alert" className="text-sm text-status-over">{error}</AppText> : null}
+            <Pressable onPress={() => void signOut()} className="items-center rounded-2xl bg-app-surface px-4 py-4 active:opacity-60"><AppText className="text-sm font-semibold text-status-over">Cerrar sesión</AppText></Pressable>
+          </>}
+        </ScrollView>
+        <BottomNavigation />
+      </View>
+
+      <Modal transparent visible={editor !== null} animationType="slide" onRequestClose={() => setEditor(null)}>
+        <Pressable onPress={() => setEditor(null)} className="flex-1 justify-end bg-black/40">
+          <Pressable onPress={(event) => event.stopPropagation()} className="gap-4 rounded-t-[28px] bg-app-surface px-5 pb-8 pt-5">
+            <View className="self-center h-1 w-10 rounded-full bg-app-divider" />
+            <View className="flex-row items-center justify-between">
+              <AppText className="text-lg font-bold text-app-ink">{editor === 'profile' ? 'Tu perfil' : 'Meta del fondo de ahorro'}</AppText>
+              <Pressable accessibilityLabel="Cerrar" onPress={() => setEditor(null)} className="h-9 w-9 items-center justify-center rounded-full bg-app-background"><AppText className="text-lg text-app-ink">×</AppText></Pressable>
+            </View>
+            {editor === 'profile' ? <>
+              <View className="gap-2">
+                <AppText className="text-xs font-medium text-app-muted">Nombre</AppText>
+                <TextInput accessibilityLabel="Tu nombre" value={profileName} onChangeText={setProfileName} onEndEditing={(event) => void saveProfileName(event.nativeEvent.text)} returnKeyType="done" className="rounded-xl border border-app-divider bg-white px-4 py-3 text-base text-app-ink" />
+              </View>
+              <View className="gap-2">
+                <AppText className="text-xs font-medium text-app-muted">Tu color</AppText>
+                <View className="flex-row gap-3">{personColors.map((color) => <Pressable key={color} accessibilityRole="radio" accessibilityState={{ selected: currentMember?.color.toUpperCase() === color }} accessibilityLabel={`Color ${color}`} onPress={() => void updateMember({ color })} className={`h-9 w-9 rounded-full ${currentMember?.color.toUpperCase() === color ? 'border-[3px] border-app-ink' : ''}`} style={{ backgroundColor: color }} />)}</View>
+              </View>
+            </> : <View className="gap-2">
+              <AppText className="text-xs font-medium text-app-muted">Meta</AppText>
+              <TextInput accessibilityLabel="Meta del fondo de ahorro" value={goalDraft} onChangeText={setGoalDraft} onEndEditing={(event) => void saveGoal(event.nativeEvent.text)} keyboardType="decimal-pad" returnKeyType="done" className="rounded-xl border border-app-divider bg-white px-4 py-3 text-xl font-semibold text-app-ink" />
+              <AppText className="text-xs text-app-muted">Se guarda al terminar de editar.</AppText>
+            </View>}
+            {error ? <AppText accessibilityRole="alert" className="text-sm text-status-over">{error}</AppText> : null}
+            <Pressable onPress={() => setEditor(null)} className="items-center rounded-xl bg-summary-background py-3"><AppText className="text-sm font-semibold text-white">Listo</AppText></Pressable>
+          </Pressable>
+        </Pressable>
+      </Modal>
+    </>
+  );
 }
