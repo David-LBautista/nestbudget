@@ -1,4 +1,4 @@
-import { Link, Stack, useLocalSearchParams } from 'expo-router';
+import { Link, router, Stack, useLocalSearchParams } from 'expo-router';
 import { SymbolView } from 'expo-symbols';
 import { useEffect, useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, View } from 'react-native';
@@ -62,10 +62,10 @@ export default function DepartmentDetailScreen() {
   const colors = budget?.name === 'Casa La Perla' ? { strong: budget.color, soft: '#ffedd5' } : budget?.name === 'Yo en Veracruz' ? { strong: budget.color, soft: '#ccfbf1' } : { strong: budget?.color ?? '#7c3aed', soft: '#ede9fe' };
 
   return <>
-    <Stack.Screen options={{ title: budget?.name ?? 'Detalle de rubro' }} />
+    <Stack.Screen options={{ headerShown: false }} />
     <View className="flex-1 bg-app-background">
       <ScrollView contentInsetAdjustmentBehavior="automatic" contentContainerStyle={{ gap: 16, paddingHorizontal: 18, paddingBottom: 30, paddingTop: 8 }}>
-        <MonthSelector month={month} onMonthChange={setMonth} />
+        <MonthSelector month={month} onMonthChange={setMonth} onBack={() => router.canGoBack() ? router.back() : router.replace('/')} />
         {state.status === 'loading' && <Card className="items-center gap-3 rounded-3xl bg-app-surface p-8"><ActivityIndicator color="#18181b" /><AppText className="text-sm text-app-muted">Cargando rubro…</AppText></Card>}
         {state.status === 'empty' && <Card className="rounded-3xl bg-app-surface p-4"><AppText className="text-app-muted">No encontramos este rubro en tu hogar.</AppText></Card>}
         {state.status === 'error' && <Card className="gap-3 rounded-3xl bg-app-surface p-4"><AppText className="font-semibold text-app-ink">No pudimos cargar este rubro</AppText><AppText className="text-sm text-app-muted">{state.message}</AppText><Pressable onPress={() => setReload((value) => value + 1)} className="self-start rounded-xl bg-summary-background px-4 py-2.5"><AppText className="text-sm font-semibold text-white">Reintentar</AppText></Pressable></Card>}

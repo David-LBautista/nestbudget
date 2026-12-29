@@ -71,7 +71,7 @@ export default function ExpensesScreen() {
     setDeleteId(null); setReload((value) => value + 1);
   }
 
-  return <><Stack.Screen options={{ title: 'Gastos del mes' }} /><View className="flex-1 bg-app-background"><ScrollView contentInsetAdjustmentBehavior="automatic" keyboardShouldPersistTaps="handled" contentContainerStyle={{ gap: 14, paddingHorizontal: 18, paddingTop: 8, paddingBottom: 24 }}>
+  return <><Stack.Screen options={{ headerShown: false }} /><View className="flex-1 bg-app-background"><ScrollView contentInsetAdjustmentBehavior="automatic" keyboardShouldPersistTaps="handled" contentContainerStyle={{ gap: 14, paddingHorizontal: 18, paddingTop: 8, paddingBottom: 24 }}>
     <MonthSelector month={month} onMonthChange={setMonth} />
     <Card className="gap-1 rounded-3xl bg-summary-background p-5"><AppText className="text-sm text-summary-muted">{getMonthLabel(month)}</AppText><AppText className="text-3xl font-bold text-white">{formatCurrency(total)}</AppText><AppText className="text-xs text-summary-muted">{expenses.length} gastos registrados</AppText></Card>
     {state.status === 'loading' && <Card className="items-center gap-3 rounded-3xl bg-app-surface p-8"><ActivityIndicator color="#18181b" /><AppText className="text-sm text-app-muted">Cargando gastos…</AppText></Card>}

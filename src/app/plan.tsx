@@ -1,4 +1,4 @@
-import { Link, Stack, useLocalSearchParams } from 'expo-router';
+import { Link, router, Stack, useLocalSearchParams } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, TextInput, View } from 'react-native';
 
@@ -94,8 +94,8 @@ export default function MonthlyPlanScreen() {
   const groups = screen.status === 'ready' ? groupItems(screen.items) : [];
   const planned = screen.status === 'ready' ? screen.items.reduce((sum, item) => sum + Number(item.planned_amount), 0) : 0;
 
-  return <><Stack.Screen options={{ title: 'Editar plan del mes' }} /><View className="flex-1 bg-app-background"><ScrollView keyboardShouldPersistTaps="handled" contentInsetAdjustmentBehavior="automatic" contentContainerStyle={{ gap: 14, paddingHorizontal: 18, paddingTop: 8, paddingBottom: 28 }}>
-    <MonthSelector month={month} onMonthChange={setMonth} />
+  return <><Stack.Screen options={{ headerShown: false }} /><View className="flex-1 bg-app-background"><ScrollView keyboardShouldPersistTaps="handled" contentInsetAdjustmentBehavior="automatic" contentContainerStyle={{ gap: 14, paddingHorizontal: 18, paddingTop: 8, paddingBottom: 28 }}>
+    <MonthSelector month={month} onMonthChange={setMonth} onBack={() => router.canGoBack() ? router.back() : router.replace('/')} />
     {screen.status === 'ready' && <Card className="gap-3 rounded-3xl bg-summary-background p-4"><View className="flex-row justify-between"><View><AppText className="text-xs text-summary-muted">Ingresos</AppText><AppText className="text-base font-bold text-white">{formatCurrency(screen.summary?.income ?? 0)}</AppText></View><View className="items-end"><AppText className="text-xs text-summary-muted">Planeado · {screen.items.length} conceptos</AppText><AppText className="text-base font-bold text-white">{formatCurrency(planned)}</AppText></View></View><View className="flex-row justify-between border-t border-[#3f3f46] pt-2"><AppText className="text-xs text-summary-muted">Saldo anterior {formatCurrency(screen.summary?.carryover ?? 0)}</AppText><AppText className="text-xs font-semibold text-white">Sin asignar {formatCurrency(screen.summary?.unassigned ?? Number(screen.summary?.income ?? 0) - planned)}</AppText></View></Card>}
     <Card className="gap-1 rounded-2xl bg-app-surface p-4"><AppText className="text-sm font-semibold text-app-ink">Todos los conceptos se editan por mes</AppText><AppText className="text-sm leading-5 text-app-muted">Un mes nuevo copia el plan más reciente. Decide si el cambio aplica a este mes o también a los siguientes.</AppText></Card>
     {screen.status === 'loading' && <Card className="items-center gap-3 rounded-3xl bg-app-surface p-8"><ActivityIndicator color="#18181b" /><AppText className="text-sm text-app-muted">Cargando el plan…</AppText></Card>}
