@@ -46,7 +46,7 @@ export default function Index() {
   const insets = useSafeAreaInsets();
   const [month, setMonth] = useState(currentMonthKey());
   const [reload, setReload] = useState(0);
-  const [state, setState] = useState<{ status: 'loading' } | { status: 'signed-out' | 'no-household' } | { status: 'error'; message: string } | { status: 'ready'; data: DashboardData }>({ status: 'loading' });
+  const [state, setState] = useState<{ status: 'loading' } | { status: 'no-household' } | { status: 'error'; message: string } | { status: 'ready'; data: DashboardData }>({ status: 'loading' });
 
   const load = useCallback(async () => {
     try {
@@ -54,7 +54,8 @@ export default function Index() {
       if (!context) {
         const { data, error } = await supabase.auth.getSession();
         if (error) throw error;
-        setState({ status: data.session ? 'no-household' : 'signed-out' });
+        if (!data.session) { router.replace('/login'); return; }
+        setState({ status: 'no-household' });
         return;
       }
       const { error: ensureError } = await supabase.rpc('ensure_month_plan', { p_household: context.householdId, p_month: month });
@@ -116,7 +117,7 @@ export default function Index() {
     <>
       <Stack.Screen options={{ headerShown: false }} />
       <View className="flex-1 bg-app-background">
-        <ScrollView className="flex-1" contentInsetAdjustmentBehavior="never" contentContainerStyle={{ gap: 16, paddingHorizontal: 18, paddingBottom: 120, paddingTop: insets.top + 12 }}>
+        <ScrollView className="flex-1" contentInsetAdjustmentBehavior="never" contentContainerStyle={{ gap: 16, paddingHorizontal: 18, paddingBottom: 120, paddingTop: Math.max(insets.top, 16) + 12 }}>
           <HomeHeader
             name={currentMemberName}
             members={data?.members ?? []}
@@ -126,12 +127,12 @@ export default function Index() {
 
           {state.status === 'loading' && <Card className="items-center gap-3 rounded-3xl bg-app-surface p-8"><ActivityIndicator color="#18181b" /><AppText className="text-sm text-app-muted">Cargando el resumen del mes…</AppText></Card>}
           {state.status === 'error' && <Card className="gap-3 rounded-3xl bg-app-surface p-4"><AppText className="font-semibold text-app-ink">No pudimos cargar el resumen</AppText><AppText className="text-sm text-app-muted">{state.message}</AppText><Pressable onPress={() => setReload((value) => value + 1)} className="self-start rounded-xl bg-summary-background px-4 py-2.5"><AppText className="text-sm font-semibold text-white">Reintentar</AppText></Pressable></Card>}
-          {(state.status === 'signed-out' || state.status === 'no-household') && <Card className="gap-4 rounded-3xl bg-app-surface p-5">
+          {state.status === 'no-household' && <Card className="gap-4 rounded-3xl bg-app-surface p-5">
             <View className="gap-2">
-              <AppText className="text-lg font-semibold text-app-ink">{state.status === 'signed-out' ? 'Inicia sesión para ver tu presupuesto' : 'Configura tu hogar para empezar'}</AppText>
-              <AppText className="text-sm leading-5 text-app-muted">{state.status === 'signed-out' ? 'Tus rubros, ingresos y gastos aparecerán aquí.' : 'Crea un hogar o únete con un código de invitación.'}</AppText>
+              <AppText className="text-lg font-semibold text-app-ink">Configura tu hogar para empezar</AppText>
+              <AppText className="text-sm leading-5 text-app-muted">Crea un hogar o únete con un código de invitación.</AppText>
             </View>
-            <Pressable onPress={() => router.push(state.status === 'signed-out' ? '/login' : '/welcome')} className="self-start rounded-xl bg-summary-background px-4 py-3"><AppText className="text-sm font-semibold text-white">{state.status === 'signed-out' ? 'Iniciar sesión' : 'Continuar'}</AppText></Pressable>
+            <Pressable onPress={() => router.push('/welcome')} className="self-start rounded-xl bg-summary-background px-4 py-3"><AppText className="text-sm font-semibold text-white">Continuar</AppText></Pressable>
           </Card>}
 
           {state.status === 'ready' && <>
