@@ -1,6 +1,6 @@
-import { Link, Stack, useLocalSearchParams } from 'expo-router';
+import { Link, Stack, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { SymbolView } from 'expo-symbols';
-import { useEffect, useState } from 'react';
+import { useCallback, useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, View } from 'react-native';
 
 import { MonthSelector } from '@/components/month-selector';
@@ -19,38 +19,38 @@ export default function DepartmentDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const [month, setMonth] = useState(currentMonthKey());
   const [state, setState] = useState<{ status: 'loading' } | { status: 'empty' } | { status: 'error'; message: string } | { status: 'ready'; budget: Budget; categories: Category[]; expenses: Expense[] }>({ status: 'loading' });
-  const [reload, setReload] = useState(0);
 
-  useEffect(() => {
-    let active = true;
-    async function load() {
-      setState({ status: 'loading' });
-      try {
-        const context = await getHouseholdContext();
-        if (!context) { if (active) setState({ status: 'empty' }); return; }
-        const { error: ensureError } = await supabase.rpc('ensure_month_plan', { p_household: context.householdId, p_month: month });
-        if (ensureError) throw ensureError;
-        const { start, end } = monthRange(month);
-        const [budgetResult, categoriesResult, expensesResult, membersResult] = await Promise.all([
-          supabase.from('budgets').select('id, name, color, is_savings, goal_amount').eq('id', id).maybeSingle(),
-          supabase.from('budget_categories').select('id, name, planned_amount, sort_order').eq('budget_id', id).order('sort_order'),
-          supabase.from('expenses').select('id, amount, description, spent_on, category_id, user_id').eq('budget_id', id).gte('spent_on', start).lte('spent_on', end).order('spent_on', { ascending: false }),
-          supabase.from('household_members').select('user_id, display_name, color').eq('household_id', context.householdId),
-        ]);
-        const plansResult = await supabase.from('monthly_plans').select('category_id, planned_amount').eq('household_id', context.householdId).eq('month', month);
-        const failure = [budgetResult, categoriesResult, expensesResult, membersResult, plansResult].find((result) => result.error);
-        if (failure?.error) throw failure.error;
-        if (!budgetResult.data) { if (active) setState({ status: 'empty' }); return; }
-        const memberMap = new Map((membersResult.data ?? []).map((member) => [member.user_id, member]));
-        const expenses = (expensesResult.data ?? []).map((expense) => ({ ...expense, member: memberMap.get(expense.user_id) ?? null }));
-        const plans = new Map((plansResult.data ?? []).map((plan) => [plan.category_id, Number(plan.planned_amount)]));
-        const categories = (categoriesResult.data ?? []).map((category) => ({ ...category, planned_amount: plans.get(category.id) ?? category.planned_amount }));
-        if (active) setState({ status: 'ready', budget: budgetResult.data, categories, expenses });
-      } catch (error) { if (active) setState({ status: 'error', message: friendlyError(error) }); }
+  const load = useCallback(async () => {
+    setState({ status: 'loading' });
+    try {
+      const context = await getHouseholdContext();
+      if (!context) { setState({ status: 'empty' }); return; }
+      const { error: ensureError } = await supabase.rpc('ensure_month_plan', { p_household: context.householdId, p_month: month });
+      if (ensureError) throw ensureError;
+      const { start, end } = monthRange(month);
+      const [budgetResult, categoriesResult, expensesResult, membersResult] = await Promise.all([
+        supabase.from('budgets').select('id, name, color, is_savings, goal_amount').eq('id', id).maybeSingle(),
+        supabase.from('budget_categories').select('id, name, planned_amount, sort_order').eq('budget_id', id).order('sort_order'),
+        supabase.from('expenses').select('id, amount, description, spent_on, category_id, user_id').eq('budget_id', id).gte('spent_on', start).lte('spent_on', end).order('spent_on', { ascending: false }),
+        supabase.from('household_members').select('user_id, display_name, color').eq('household_id', context.householdId),
+      ]);
+      const plansResult = await supabase.from('monthly_plans').select('category_id, planned_amount').eq('household_id', context.householdId).eq('month', month);
+      const failure = [budgetResult, categoriesResult, expensesResult, membersResult, plansResult].find((result) => result.error);
+      if (failure?.error) throw failure.error;
+      if (!budgetResult.data) { setState({ status: 'empty' }); return; }
+      const memberMap = new Map((membersResult.data ?? []).map((member) => [member.user_id, member]));
+      const expenses = (expensesResult.data ?? []).map((expense) => ({ ...expense, member: memberMap.get(expense.user_id) ?? null }));
+      const plans = new Map((plansResult.data ?? []).map((plan) => [plan.category_id, Number(plan.planned_amount)]));
+      const categories = (categoriesResult.data ?? []).map((category) => ({ ...category, planned_amount: plans.get(category.id) ?? category.planned_amount }));
+      setState({ status: 'ready', budget: budgetResult.data, categories, expenses });
+    } catch (error) {
+      setState({ status: 'error', message: friendlyError(error) });
     }
+  }, [id, month]);
+
+  useFocusEffect(useCallback(() => {
     void load();
-    return () => { active = false; };
-  }, [id, month, reload]);
+  }, [load]));
 
   const budget = state.status === 'ready' ? state.budget : null;
   const categories = state.status === 'ready' ? state.categories : [];
@@ -68,7 +68,7 @@ export default function DepartmentDetailScreen() {
         <MonthSelector month={month} onMonthChange={setMonth} />
         {state.status === 'loading' && <Card className="items-center gap-3 rounded-3xl bg-app-surface p-8"><ActivityIndicator color="#18181b" /><AppText className="text-sm text-app-muted">Cargando rubro…</AppText></Card>}
         {state.status === 'empty' && <Card className="rounded-3xl bg-app-surface p-4"><AppText className="text-app-muted">No encontramos este rubro en tu hogar.</AppText></Card>}
-        {state.status === 'error' && <Card className="gap-3 rounded-3xl bg-app-surface p-4"><AppText className="font-semibold text-app-ink">No pudimos cargar este rubro</AppText><AppText className="text-sm text-app-muted">{state.message}</AppText><Pressable onPress={() => setReload((value) => value + 1)} className="self-start rounded-xl bg-summary-background px-4 py-2.5"><AppText className="text-sm font-semibold text-white">Reintentar</AppText></Pressable></Card>}
+        {state.status === 'error' && <Card className="gap-3 rounded-3xl bg-app-surface p-4"><AppText className="font-semibold text-app-ink">No pudimos cargar este rubro</AppText><AppText className="text-sm text-app-muted">{state.message}</AppText><Pressable onPress={() => void load()} className="self-start rounded-xl bg-summary-background px-4 py-2.5"><AppText className="text-sm font-semibold text-white">Reintentar</AppText></Pressable></Card>}
         {state.status === 'ready' && <>
           <Card className="gap-4 rounded-3xl bg-app-surface p-4">
             <View className="flex-row items-start justify-between"><View><AppText className="text-xs text-app-muted">Restan</AppText><AppText className="text-3xl font-bold text-app-ink">{formatCurrency(totalPlanned - totalSpent)}</AppText></View><View className="items-end"><AppText className="text-xs text-app-muted">{formatCurrency(totalSpent)} de</AppText><AppText className="text-sm font-semibold text-app-ink">{formatCurrency(totalPlanned)}</AppText></View></View>
