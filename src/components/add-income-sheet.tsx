@@ -1,4 +1,5 @@
 import DateTimePicker from '@react-native-community/datetimepicker';
+import { SymbolView } from 'expo-symbols';
 import { useState } from 'react';
 import { Modal, Platform, Pressable, ScrollView, TextInput, View, type TextInputProps } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -35,7 +36,7 @@ function monthName(value: string) {
 }
 
 function shortDate(date: Date) {
-  return new Intl.DateTimeFormat('es-MX', { day: 'numeric', month: 'short' }).format(date);
+  return new Intl.DateTimeFormat('es-MX', { day: 'numeric', month: 'long', year: 'numeric' }).format(date);
 }
 
 export function AddIncomeSheet({ initialMonth, initial, onClose, onSave }: AddIncomeSheetProps) {
@@ -58,10 +59,6 @@ export function AddIncomeSheet({ initialMonth, initial, onClose, onSave }: AddIn
   const [error, setError] = useState('');
   const sourceChoices = source && !SOURCES.includes(source) ? [...SOURCES, source] : SOURCES;
 
-  const yesterday = new Date();
-  yesterday.setDate(yesterday.getDate() - 1);
-  const isToday = date.toDateString() === new Date().toDateString();
-  const isYesterday = date.toDateString() === yesterday.toDateString();
   const webDateProps = { type: 'date' } as TextInputProps;
 
   function pickDate(nextDate: Date) {
@@ -92,17 +89,20 @@ export function AddIncomeSheet({ initialMonth, initial, onClose, onSave }: AddIn
     <Modal visible transparent animationType="slide" onRequestClose={onClose}>
       <View className="flex-1 justify-end">
         <Pressable accessibilityLabel="Cerrar panel de ingreso" onPress={onClose} className="absolute inset-0 bg-black/40" />
-        <View className="max-h-[92%] rounded-t-[28px] bg-app-surface" style={{ paddingBottom: Math.max(insets.bottom, 16) + 18 }}>
-          <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ gap: 12, paddingHorizontal: 20, paddingTop: 10, paddingBottom: 8 }}>
+        <View className="max-h-[86%] rounded-t-[28px] bg-app-surface" style={{ paddingBottom: Math.max(insets.bottom, 12) + 14 }}>
+          <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ gap: 10, paddingHorizontal: 20, paddingTop: 8, paddingBottom: 6 }}>
             <View className="mb-1 h-1.5 w-10 self-center rounded-full bg-app-divider" />
-            <AppText className="text-lg font-bold text-app-ink">{initial ? 'Editar ingreso' : 'Nuevo ingreso'}</AppText>
+            <View className="flex-row items-center justify-between">
+              <AppText className="text-lg font-bold text-app-ink">{initial ? 'Editar ingreso' : 'Nuevo ingreso'}</AppText>
+              <Pressable accessibilityLabel="Cerrar" onPress={onClose} className="h-9 w-9 items-center justify-center rounded-full bg-app-background"><SymbolView name={{ ios: 'xmark', android: 'close', web: 'close' }} size={16} tintColor="#18181b" /></Pressable>
+            </View>
 
-            <View className="h-[68px] flex-row items-center justify-center">
-              <AppText className="text-[34px] font-bold text-app-ink">$</AppText>
+            <View className="h-[58px] w-full flex-row items-center justify-center">
+              <AppText className="text-[36px] font-bold text-app-ink">$</AppText>
               <TextInput
                 accessibilityLabel="Monto del ingreso"
                 autoFocus
-                className="min-w-24 max-w-[80%] text-[42px] font-bold text-app-ink"
+                className="w-44 text-center text-[42px] font-bold text-app-ink"
                 keyboardType="decimal-pad"
                 onChangeText={(value) => { setAmount(value); setError(''); }}
                 placeholder="0"
@@ -113,30 +113,24 @@ export function AddIncomeSheet({ initialMonth, initial, onClose, onSave }: AddIn
             </View>
 
             <AppText className="text-xs font-semibold text-app-muted">Fuente</AppText>
-            <View className="flex-row flex-wrap gap-2">
-              {sourceChoices.map((item) => {
+            {[sourceChoices.slice(0, 3), sourceChoices.slice(3)].map((row, index) => <View key={index} className="flex-row gap-2">
+              {row.map((item) => {
                 const active = source === item;
                 return <Pressable key={item} onPress={() => setSource(item)} className={`h-9 justify-center rounded-full px-3.5 ${active ? 'bg-summary-background' : 'bg-app-background'}`}><AppText className={`text-sm font-medium ${active ? 'text-white' : 'text-app-ink'}`}>{item}</AppText></Pressable>;
               })}
-            </View>
+            </View>)}
 
-            <AppText className="mt-1 text-xs font-semibold text-app-muted">¿Cuándo llegó?</AppText>
-            <View className="flex-row flex-wrap gap-2">
-              {[
-                { label: 'Hoy', value: new Date(), active: isToday },
-                { label: 'Ayer', value: yesterday, active: isYesterday },
-              ].map((item) => <Pressable key={item.label} onPress={() => pickDate(item.value)} className={`h-9 justify-center rounded-full px-3.5 ${item.active ? 'bg-summary-background' : 'bg-app-background'}`}><AppText className={`text-sm font-medium ${item.active ? 'text-white' : 'text-app-ink'}`}>{item.label}</AppText></Pressable>)}
-              <Pressable onPress={() => setShowPicker((shown) => !shown)} className={`h-9 justify-center rounded-full px-3.5 ${!isToday && !isYesterday || showPicker ? 'bg-summary-background' : 'bg-app-background'}`}>
-                <AppText className={`text-sm font-medium ${!isToday && !isYesterday || showPicker ? 'text-white' : 'text-app-ink'}`}>{!isToday && !isYesterday ? shortDate(date) : 'Otra…'}</AppText>
-              </Pressable>
-            </View>
-            {showPicker && Platform.OS === 'web' && <TextInput
+            <AppText className="mt-1 text-xs font-semibold text-app-muted">Fecha recibida</AppText>
+            {Platform.OS === 'web' ? <TextInput
               {...webDateProps}
-              accessibilityLabel="Seleccionar fecha recibida"
-              className="rounded-xl border border-app-divider bg-white px-3 py-2.5 text-sm text-app-ink"
+              accessibilityLabel="Fecha recibida"
+              className="h-10 rounded-xl border border-app-divider bg-app-background px-3 text-sm text-app-ink"
               onChangeText={(value) => { if (value) pickDate(fromIso(value)); }}
               value={toIso(date)}
-            />}
+            /> : <Pressable onPress={() => setShowPicker((shown) => !shown)} className="h-10 flex-row items-center justify-between rounded-xl bg-app-background px-3">
+              <AppText className="text-sm font-medium text-app-ink">{shortDate(date)}</AppText>
+              <SymbolView name={{ ios: 'calendar', android: 'calendar_month', web: 'calendar_month' }} size={18} tintColor="#52525b" />
+            </Pressable>}
             {showPicker && Platform.OS !== 'web' && <DateTimePicker
               value={date}
               mode="date"
