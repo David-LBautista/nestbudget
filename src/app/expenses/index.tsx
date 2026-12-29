@@ -1,6 +1,6 @@
-import { Stack } from 'expo-router';
+import { Stack, useFocusEffect } from 'expo-router';
 import { Image } from 'expo-image';
-import { useEffect, useState } from 'react';
+import { useCallback, useState } from 'react';
 import { ActivityIndicator, Pressable, SectionList, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -50,7 +50,6 @@ export default function ExpensesScreen() {
   const { showToast } = useToast();
   const [month, setMonth] = useState(currentMonthKey());
   const [state, setState] = useState<ScreenState>({ status: 'loading' });
-  const [reload, setReload] = useState(0);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [deleteId, setDeleteId] = useState<string | null>(null);
   const [draft, setDraft] = useState({ amount: '', description: '' });
@@ -60,28 +59,29 @@ export default function ExpensesScreen() {
   const [searchOpen, setSearchOpen] = useState(false);
   const [search, setSearch] = useState('');
 
-  useEffect(() => {
-    let active = true;
-    async function load() {
-      setState({ status: 'loading' });
-      try {
-        const context = await getHouseholdContext();
-        if (!context) { if (active) setState({ status: 'empty' }); return; }
-        const { start, end } = monthRange(month);
-        const results = await Promise.all([
-          supabase.from('expenses').select('id, budget_id, category_id, user_id, amount, description, spent_on').eq('household_id', context.householdId).gte('spent_on', start).lte('spent_on', end).order('spent_on', { ascending: false }),
-          supabase.from('budgets').select('id, name').eq('household_id', context.householdId),
-          supabase.from('budget_categories').select('id, name').eq('household_id', context.householdId),
-          supabase.from('household_members').select('user_id, display_name, color').eq('household_id', context.householdId),
-        ]);
-        const failure = results.find((result) => result.error);
-        if (failure?.error) throw failure.error;
-        if (active) setState({ status: 'ready', expenses: results[0].data ?? [], budgets: results[1].data ?? [], categories: results[2].data ?? [], members: results[3].data ?? [], ownId: context.userId });
-      } catch (loadError) { if (active) setState({ status: 'error', message: friendlyError(loadError) }); }
+  const load = useCallback(async () => {
+    setState({ status: 'loading' });
+    try {
+      const context = await getHouseholdContext();
+      if (!context) { setState({ status: 'empty' }); return; }
+      const { start, end } = monthRange(month);
+      const results = await Promise.all([
+        supabase.from('expenses').select('id, budget_id, category_id, user_id, amount, description, spent_on').eq('household_id', context.householdId).gte('spent_on', start).lte('spent_on', end).order('spent_on', { ascending: false }),
+        supabase.from('budgets').select('id, name').eq('household_id', context.householdId),
+        supabase.from('budget_categories').select('id, name').eq('household_id', context.householdId),
+        supabase.from('household_members').select('user_id, display_name, color').eq('household_id', context.householdId),
+      ]);
+      const failure = results.find((result) => result.error);
+      if (failure?.error) throw failure.error;
+      setState({ status: 'ready', expenses: results[0].data ?? [], budgets: results[1].data ?? [], categories: results[2].data ?? [], members: results[3].data ?? [], ownId: context.userId });
+    } catch (loadError) {
+      setState({ status: 'error', message: friendlyError(loadError) });
     }
+  }, [month]);
+
+  useFocusEffect(useCallback(() => {
     void load();
-    return () => { active = false; };
-  }, [month, reload]);
+  }, [load]));
 
   const expenses = state.status === 'ready' ? state.expenses : [];
   const visibleExpenses = expenses.filter((expense) => {
@@ -105,7 +105,8 @@ export default function ExpensesScreen() {
       const { data, error: updateError } = await supabase.from('expenses').update({ amount, description: draft.description.trim() || null }).eq('id', expense.id).eq('user_id', state.ownId).select('id').maybeSingle();
       if (updateError) throw updateError;
       if (!data) throw new Error('No encontramos el gasto para actualizarlo.');
-      setEditingId(null); setReload((value) => value + 1);
+      setEditingId(null);
+      await load();
       showToast('Gasto actualizado');
     } catch (updateError) {
       const message = friendlyError(updateError); setError(message); showToast(message, 'error');
@@ -119,7 +120,8 @@ export default function ExpensesScreen() {
       const { data, error: deleteError } = await supabase.from('expenses').delete().eq('id', expense.id).eq('user_id', state.ownId).select('id').maybeSingle();
       if (deleteError) throw deleteError;
       if (!data) throw new Error('No encontramos el gasto para eliminarlo.');
-      setDeleteId(null); setReload((value) => value + 1);
+      setDeleteId(null);
+      await load();
       showToast('Gasto eliminado');
     } catch (deleteError) {
       const message = friendlyError(deleteError); setError(message); showToast(message, 'error');
@@ -189,7 +191,7 @@ export default function ExpensesScreen() {
   const emptyContent = state.status === 'loading'
     ? <Card className="items-center gap-3 rounded-3xl bg-app-surface p-8"><ActivityIndicator color="#18181b" /><AppText className="text-sm text-app-muted">Cargando gastos…</AppText></Card>
     : state.status === 'error'
-      ? <Card className="gap-3 rounded-3xl bg-app-surface p-4"><AppText className="font-semibold text-app-ink">No pudimos cargar los gastos</AppText><AppText className="text-sm text-app-muted">{state.message}</AppText><Pressable onPress={() => setReload((value) => value + 1)}><AppText className="font-semibold text-app-ink">Reintentar</AppText></Pressable></Card>
+    ? <Card className="gap-3 rounded-3xl bg-app-surface p-4"><AppText className="font-semibold text-app-ink">No pudimos cargar los gastos</AppText><AppText className="text-sm text-app-muted">{state.message}</AppText><Pressable onPress={() => void load()}><AppText className="font-semibold text-app-ink">Reintentar</AppText></Pressable></Card>
       : state.status === 'empty'
         ? <Card className="rounded-3xl bg-app-surface p-4"><AppText className="text-sm text-app-muted">Inicia sesión y configura tu hogar para ver los gastos.</AppText></Card>
         : expenses.length === 0
