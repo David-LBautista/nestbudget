@@ -1,9 +1,9 @@
 import DateTimePicker from '@react-native-community/datetimepicker';
 import { SymbolView } from 'expo-symbols';
 import { useState } from 'react';
-import { KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, TextInput, View, useWindowDimensions, type TextInputProps } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { Platform, Pressable, TextInput, View, type TextInputProps } from 'react-native';
 
+import { BottomSheet } from '@/components/bottom-sheet';
 import { AppText } from '@/components/ui/app-text';
 import { ToastHost, useToast } from '@/components/toast-provider';
 import { formatCurrency } from '@/lib/household';
@@ -20,6 +20,7 @@ type AddIncomeSheetProps = {
   initial?: ExistingIncome;
   onClose: () => void;
   onSave: (value: IncomeValue) => Promise<void>;
+  onDelete?: (income: ExistingIncome) => Promise<void>;
 };
 
 function toIso(date: Date) {
@@ -42,9 +43,7 @@ function shortDate(date: Date) {
   return new Intl.DateTimeFormat('es-MX', { day: 'numeric', month: 'long', year: 'numeric' }).format(date);
 }
 
-export function AddIncomeSheet({ visible, initialMonth, initial, onClose, onSave }: AddIncomeSheetProps) {
-  const insets = useSafeAreaInsets();
-  const { height: windowHeight } = useWindowDimensions();
+export function AddIncomeSheet({ visible, initialMonth, initial, onClose, onSave, onDelete }: AddIncomeSheetProps) {
   const { showToast } = useToast();
   const initialDate = fromIso(initial?.received_on);
   const receivedMonth = toMonthKey(initialDate);
@@ -93,19 +92,7 @@ export function AddIncomeSheet({ visible, initialMonth, initial, onClose, onSave
   }
 
   return (
-    <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
-      <KeyboardAvoidingView
-        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-        className="flex-1"
-      >
-        <View className="flex-1 justify-end px-3" style={{ paddingBottom: Math.max(insets.bottom, 14) }}>
-          <Pressable accessibilityLabel="Cerrar panel de ingreso" onPress={onClose} className="absolute inset-0 bg-black/40" />
-          <View
-            className="w-full overflow-hidden rounded-[20px] bg-app-surface"
-            style={{ maxHeight: windowHeight * 0.82, zIndex: 1 }}
-          >
-          <ScrollView keyboardShouldPersistTaps="handled" style={{ maxHeight: windowHeight * 0.82 }} contentContainerStyle={{ gap: 8, paddingHorizontal: 14, paddingTop: 7, paddingBottom: 14 }}>
-            <View className="mb-1 h-1 w-10 self-center rounded-full bg-app-divider" />
+    <BottomSheet visible={visible} onClose={onClose}>
             <View className="flex-row items-center justify-between">
               <View className="min-w-0 flex-1">
                 <AppText className="text-[11px] font-medium text-app-muted">Ingreso para {monthName(targetMonth).toLowerCase()}</AppText>
@@ -175,11 +162,23 @@ export function AddIncomeSheet({ visible, initialMonth, initial, onClose, onSave
             <Pressable disabled={saving} onPress={() => void save()} className="mt-1 h-[42px] items-center justify-center rounded-xl bg-summary-background disabled:opacity-60">
               <AppText className="text-xs font-semibold text-white">{saving ? 'Guardando…' : 'Guardar ingreso'}</AppText>
             </Pressable>
-          </ScrollView>
-          </View>
-          <ToastHost />
-        </View>
-      </KeyboardAvoidingView>
-    </Modal>
+            {initial && <Pressable
+              disabled={saving}
+              onPress={async () => {
+                try {
+                  await onDelete?.(initial);
+                  onClose();
+                } catch (deleteError) {
+                  const message = deleteError instanceof Error ? deleteError.message : 'No pudimos eliminar el ingreso.';
+                  setError(message);
+                  showToast(message, 'error');
+                }
+              }}
+              className="h-[42px] items-center justify-center rounded-xl border border-status-over"
+            >
+              <AppText className="text-xs font-semibold text-status-over">Eliminar ingreso</AppText>
+            </Pressable>}
+      <ToastHost />
+    </BottomSheet>
   );
 }
