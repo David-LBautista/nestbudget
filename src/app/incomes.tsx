@@ -6,12 +6,15 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AddIncomeSheet, type ExistingIncome, type IncomeValue } from '@/components/add-income-sheet';
 import { BottomNavigation } from '@/components/bottom-navigation';
 import { MonthSelector } from '@/components/month-selector';
+import { useMonth } from '@/components/month-provider';
 import { useToast } from '@/components/toast-provider';
 import { AppText } from '@/components/ui/app-text';
 import { Card } from '@/components/ui/card';
-import { friendlyError, formatCurrency, getHouseholdContext, localDateKey } from '@/lib/household';
-import { getMonthLabel, suggestedIncomeMonth } from '@/lib/month';
+import { friendlyError, formatCurrency } from '@/lib/household';
+import { getMonthLabel } from '@/lib/month';
 import { supabase } from '@/lib/supabase';
+import { useHousehold } from '@/hooks/use-household';
+import { useMonthData } from '@/hooks/use-month-data';
 
 type Member = { user_id: string; display_name: string; color: string };
 type Income = ExistingIncome & { id: string; user_id: string };
@@ -19,7 +22,9 @@ type Income = ExistingIncome & { id: string; user_id: string };
 export default function IncomesScreen() {
   const insets = useSafeAreaInsets();
   const { showToast } = useToast();
-  const [month, setMonth] = useState(() => suggestedIncomeMonth(localDateKey()));
+  const { month, setMonth } = useMonth();
+  const household = useHousehold();
+  const monthData = useMonthData(household.householdId, month);
   const [members, setMembers] = useState<Member[]>([]);
   const [incomes, setIncomes] = useState<Income[]>([]);
   const [carryover, setCarryover] = useState(0);
@@ -28,50 +33,48 @@ export default function IncomesScreen() {
   const [editingIncome, setEditingIncome] = useState<Income | null>(null);
   const [sheetOpen, setSheetOpen] = useState(false);
   const [sheetSession, setSheetSession] = useState(0);
-  const [deleteId, setDeleteId] = useState<string | null>(null);
   const [state, setState] = useState<'loading' | 'empty' | 'ready' | 'error'>('loading');
   const [error, setError] = useState('');
-  const [saving, setSaving] = useState(false);
-  const [reload, setReload] = useState(0);
 
   useEffect(() => {
-    let active = true;
-    async function load() {
-      setState('loading'); setError('');
-      try {
-        const context = await getHouseholdContext();
-        if (!context) { if (active) setState('empty'); return; }
-        const [membersResult, incomesResult, summaryResult] = await Promise.all([
-          supabase.from('household_members').select('user_id, display_name, color').eq('household_id', context.householdId),
-          supabase.from('monthly_incomes').select('id, user_id, amount, source, received_on, month').eq('household_id', context.householdId).eq('month', month).order('created_at'),
-          supabase.rpc('month_summary', { p_household: context.householdId, p_month: month }),
-        ]);
-        if (membersResult.error) throw membersResult.error;
-        if (incomesResult.error) throw incomesResult.error;
-        if (summaryResult.error) throw summaryResult.error;
-        if (!active) return;
-        setMembers(membersResult.data ?? []);
-        setIncomes(incomesResult.data ?? []);
-        setCarryover(Number(summaryResult.data?.[0]?.carryover ?? 0));
-        setOwnId(context.userId);
-        setHouseholdId(context.householdId);
-        setState('ready');
-      } catch (loadError) {
-        if (active) { setError(friendlyError(loadError)); setState('error'); }
-      }
+    if (household.loading || monthData.loading) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      setState('loading');
+      return;
     }
-    void load();
-    return () => { active = false; };
-  }, [month, reload]);
+    if (!household.householdId) {
+      setState('empty');
+      return;
+    }
+    if (household.error || monthData.error) {
+      setError(household.error || monthData.error);
+      setState('error');
+      return;
+    }
+    setMembers(household.members);
+    setIncomes(monthData.incomes);
+    setCarryover(Number(monthData.summary?.carryover ?? 0));
+    setOwnId(household.userId);
+    setHouseholdId(household.householdId);
+    setState('ready');
+  }, [household.error, household.householdId, household.loading, household.members, household.userId, monthData.error, monthData.incomes, monthData.loading, monthData.summary]);
 
   const total = incomes.reduce((sum, income) => sum + Number(income.amount), 0);
-  const available = carryover + total;
+  const spent = Number(monthData.summary?.spent ?? 0);
+  const planned = Number(monthData.summary?.planned ?? 0);
+  const inAccount = carryover + total - spent;
+  const toPay = Math.max(planned - spent, 0);
+  const balance = inAccount - toPay;
   const totals = new Map<string, number>();
   incomes.forEach((income) => totals.set(income.user_id, (totals.get(income.user_id) ?? 0) + Number(income.amount)));
   const earningMembers = members.filter((member) => (totals.get(member.user_id) ?? 0) > 0);
+  const personCards = members.map((member) => ({
+    ...member,
+    entries: incomes.filter((income) => income.user_id === member.user_id),
+    total: totals.get(member.user_id) ?? 0,
+  }));
 
   async function saveIncome(value: IncomeValue) {
-    setSaving(true);
     setError('');
     try {
       if (editingIncome) {
@@ -84,27 +87,24 @@ export default function IncomesScreen() {
       }
       showToast(editingIncome ? 'Ingreso actualizado' : 'Ingreso guardado');
       setEditingIncome(null);
-      if (value.month === month) setReload((current) => current + 1);
+      if (value.month === month) await monthData.reload();
       else setMonth(value.month);
     } catch (saveError) {
       throw saveError instanceof Error ? saveError : new Error(friendlyError(saveError));
-    } finally {
-      setSaving(false);
     }
   }
 
   async function deleteIncome(id: string) {
-    setSaving(true);
     setError('');
     try {
       const { data, error: deleteError } = await supabase.from('monthly_incomes').delete().eq('id', id).eq('user_id', ownId).select('id').maybeSingle();
       if (deleteError) throw deleteError;
       if (!data) throw new Error('No encontramos el ingreso para eliminarlo.');
-      setDeleteId(null); setReload((value) => value + 1);
+      await monthData.reload();
       showToast('Ingreso eliminado');
     } catch (deleteError) {
       const message = friendlyError(deleteError); setError(message); showToast(message, 'error');
-    } finally { setSaving(false); }
+    }
   }
 
   function openAddSheet() {
@@ -126,19 +126,20 @@ export default function IncomesScreen() {
       <ScrollView
         contentInsetAdjustmentBehavior="never"
         keyboardShouldPersistTaps="handled"
-        contentContainerStyle={{ gap: 14, paddingHorizontal: 18, paddingTop: insets.top + 12, paddingBottom: 24 }}
+        contentContainerStyle={{ gap: 14, paddingHorizontal: 18, paddingTop: Math.max(insets.top, 16) + 12, paddingBottom: Math.max(insets.bottom, 12) + 120 }}
       >
         <AppText className="text-2xl font-bold text-app-ink">Ingresos</AppText>
         <MonthSelector month={month} onMonthChange={setMonth} />
 
         {state === 'loading' && <Card className="items-center gap-3 rounded-3xl bg-app-surface p-8"><ActivityIndicator color="#18181b" /><AppText className="text-sm text-app-muted">Cargando ingresos…</AppText></Card>}
         {state === 'empty' && <Card className="rounded-3xl bg-app-surface p-4"><AppText className="text-sm text-app-muted">Inicia sesión y configura tu hogar para ver los ingresos.</AppText></Card>}
-        {state === 'error' && <Card className="rounded-3xl bg-app-surface p-4"><AppText className="text-sm text-status-over">{error}</AppText><Pressable onPress={() => setReload((value) => value + 1)}><AppText className="mt-2 font-semibold text-app-ink">Reintentar</AppText></Pressable></Card>}
+        {state === 'error' && <Card className="rounded-3xl bg-app-surface p-4"><AppText className="text-sm text-status-over">{error}</AppText><Pressable onPress={() => void monthData.reload()}><AppText className="mt-2 font-semibold text-app-ink">Reintentar</AppText></Pressable></Card>}
 
         {state === 'ready' && <>
           <Card className="gap-3 rounded-3xl bg-summary-background p-5">
-            <AppText className="text-sm text-summary-muted">Disponible para {getMonthLabel(month).split(' de ')[0].toLowerCase()}</AppText>
-            <AppText className="text-3xl font-bold text-white">{formatCurrency(available)}</AppText>
+            <AppText className="text-sm text-summary-muted">Dinero de {getMonthLabel(month).split(' de ')[0].toLowerCase()}</AppText>
+            <AppText className="text-3xl font-bold text-white">{formatCurrency(inAccount)}</AppText>
+            <AppText className="text-xs text-summary-muted">En la cuenta ahora</AppText>
             {earningMembers.length > 1 && <>
               <View className="h-2 flex-row overflow-hidden rounded-full bg-[#3f3f46]">
                 {earningMembers.map((member) => <View key={member.user_id} style={{ width: `${total ? (totals.get(member.user_id) ?? 0) / total * 100 : 0}%`, backgroundColor: member.color }} />)}
@@ -149,24 +150,26 @@ export default function IncomesScreen() {
             </>}
             <View className="flex-row justify-between border-t border-[#3f3f46] pt-2"><AppText className="text-xs text-summary-muted">Saldo anterior</AppText><AppText className="text-xs font-semibold text-white">{formatCurrency(carryover)}</AppText></View>
             <View className="flex-row justify-between"><AppText className="text-xs text-summary-muted">Ingresos del mes</AppText><AppText className="text-xs font-semibold text-white">{formatCurrency(total)}</AppText></View>
+            <View className="flex-row justify-between"><AppText className="text-xs text-summary-muted">Ya gastado</AppText><AppText className="text-xs font-semibold text-white">−{formatCurrency(spent)}</AppText></View>
+            <View className="flex-row justify-between border-t border-[#3f3f46] pt-2"><AppText className="text-xs text-summary-muted">Por pagar este mes</AppText><AppText className="text-xs font-semibold text-white">{formatCurrency(toPay)}</AppText></View>
+            <AppText className={`text-sm font-bold ${balance < 0 ? 'text-amber-300' : 'text-green-300'}`}>{balance < 0 ? `Faltan ${formatCurrency(Math.abs(balance))}` : `Sobran ${formatCurrency(balance)}`}</AppText>
           </Card>
 
-          {members.map((member) => {
+          {personCards.map((member) => {
             const mine = member.user_id === ownId;
-            const entries = incomes.filter((income) => income.user_id === member.user_id);
             return <Card key={member.user_id} className="gap-3 rounded-3xl bg-app-surface p-4">
               <View className="flex-row items-center gap-3">
                 <View className="h-10 w-10 items-center justify-center rounded-full" style={{ backgroundColor: member.color }}><AppText className="font-semibold text-white">{member.display_name.slice(0, 1).toUpperCase()}</AppText></View>
                 <AppText className="min-w-0 flex-1 text-sm font-semibold text-app-ink">{member.display_name}{mine ? ' (tú)' : ''}</AppText>
-                <AppText className="text-sm font-bold text-app-ink">{formatCurrency(totals.get(member.user_id) ?? 0)}</AppText>
+                <AppText className="text-sm font-bold text-app-ink">{formatCurrency(member.total)}</AppText>
               </View>
-              {entries.map((income) => <View key={income.id} className="gap-2 border-t border-app-divider pt-3">
+              {member.entries.map((income) => <Pressable key={income.id} disabled={!mine} onPress={() => { setEditingIncome(income); setSheetSession((session) => session + 1); setSheetOpen(true); setError(''); }} className="gap-2 border-t border-app-divider pt-3">
                 <View className="flex-row items-center justify-between gap-3"><AppText className="min-w-0 flex-1 text-sm font-medium text-app-ink">{income.source || 'Ingreso'} · llegó {shortReceivedDate(income.received_on)}</AppText><AppText className="text-sm font-semibold text-app-ink">{formatCurrency(income.amount)}</AppText></View>
-                {mine && deleteId !== income.id && <View className="flex-row justify-end gap-4"><Pressable onPress={() => { setError(''); setDeleteId(income.id); }}><AppText className="text-xs text-status-over">Eliminar</AppText></Pressable><Pressable onPress={() => { setEditingIncome(income); setSheetSession((session) => session + 1); setSheetOpen(true); setError(''); }}><AppText className="text-xs font-medium text-app-muted">Editar</AppText></Pressable></View>}
-                {mine && deleteId === income.id && <View className="flex-row items-center justify-end gap-3"><AppText className="mr-auto text-xs text-app-muted">¿Eliminar este ingreso?</AppText><Pressable onPress={() => setDeleteId(null)}><AppText className="text-xs text-app-muted">Cancelar</AppText></Pressable><Pressable disabled={saving} onPress={() => void deleteIncome(income.id)}><AppText className="text-xs font-semibold text-status-over">{saving ? 'Eliminando…' : 'Confirmar'}</AppText></Pressable></View>}
-              </View>)}
-              {entries.length === 0 && <AppText className="border-t border-app-divider pt-3 text-xs text-app-muted">Aún no registra ingresos.</AppText>}
+                {mine && <AppText className="text-xs text-app-muted">Toca para editar o eliminar</AppText>}
+              </Pressable>)}
+              {member.entries.length === 0 && <AppText className="border-t border-app-divider pt-3 text-xs text-app-muted">Aún no registra ingresos.</AppText>}
               {mine && <Pressable onPress={openAddSheet} className="items-center rounded-xl border border-dashed border-app-divider py-2.5"><AppText className="text-sm font-semibold text-app-ink">+ Agregar ingreso</AppText></Pressable>}
+              {!mine && <View className="flex-row items-center gap-2 border-t border-app-divider pt-3"><AppText className="text-sm">🔒</AppText><AppText className="text-xs text-app-muted">Solo ella puede editar</AppText></View>}
             </Card>;
           })}
           {error !== '' && <AppText accessibilityRole="alert" className="text-sm text-status-over">{error}</AppText>}
@@ -180,6 +183,11 @@ export default function IncomesScreen() {
         initial={editingIncome ?? undefined}
         onClose={() => { setSheetOpen(false); setEditingIncome(null); }}
         onSave={saveIncome}
+        onDelete={async (income) => {
+          const id = editingIncome?.id;
+          if (!id) return;
+          await deleteIncome(id);
+        }}
       />
     </View>
   </>;

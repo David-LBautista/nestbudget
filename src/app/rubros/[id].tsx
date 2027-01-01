@@ -2,6 +2,7 @@ import { Link, Stack, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { SymbolView } from 'expo-symbols';
 import { useCallback, useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { MonthSelector } from '@/components/month-selector';
 import { AppText } from '@/components/ui/app-text';
@@ -16,6 +17,7 @@ type Expense = { id: string; amount: number | string; description: string | null
 type Budget = { id: string; name: string; color: string; is_savings: boolean; goal_amount: number | null };
 
 export default function DepartmentDetailScreen() {
+  const insets = useSafeAreaInsets();
   const { id } = useLocalSearchParams<{ id: string }>();
   const [month, setMonth] = useState(currentMonthKey());
   const [state, setState] = useState<{ status: 'loading' } | { status: 'empty' } | { status: 'error'; message: string } | { status: 'ready'; budget: Budget; categories: Category[]; expenses: Expense[] }>({ status: 'loading' });
@@ -64,7 +66,7 @@ export default function DepartmentDetailScreen() {
   return <>
     <Stack.Screen options={{ headerShown: false }} />
     <View className="flex-1 bg-app-background">
-      <ScrollView contentInsetAdjustmentBehavior="automatic" contentContainerStyle={{ gap: 16, paddingHorizontal: 18, paddingBottom: 30, paddingTop: 8 }}>
+      <ScrollView contentInsetAdjustmentBehavior="never" contentContainerStyle={{ gap: 16, paddingHorizontal: 18, paddingBottom: Math.max(insets.bottom, 12) + 120, paddingTop: Math.max(insets.top, 16) + 12 }}>
         <MonthSelector month={month} onMonthChange={setMonth} />
         {state.status === 'loading' && <Card className="items-center gap-3 rounded-3xl bg-app-surface p-8"><ActivityIndicator color="#18181b" /><AppText className="text-sm text-app-muted">Cargando rubro…</AppText></Card>}
         {state.status === 'empty' && <Card className="rounded-3xl bg-app-surface p-4"><AppText className="text-app-muted">No encontramos este rubro en tu hogar.</AppText></Card>}

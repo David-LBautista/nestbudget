@@ -1,18 +1,22 @@
-import { Stack, useFocusEffect } from 'expo-router';
+import { Stack } from 'expo-router';
 import { Image } from 'expo-image';
-import { useCallback, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { ActivityIndicator, Pressable, SectionList, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { BottomNavigation } from '@/components/bottom-navigation';
+import { GastoRow } from '@/components/gasto-row';
 import { MonthSelector } from '@/components/month-selector';
+import { useMonth } from '@/components/month-provider';
 import { useToast } from '@/components/toast-provider';
 import { AppText } from '@/components/ui/app-text';
 import { Card } from '@/components/ui/card';
 import { IconButton } from '@/components/ui/icon-button';
-import { friendlyError, formatCurrency, getHouseholdContext, monthRange } from '@/lib/household';
-import { currentMonthKey, getMonthLabel } from '@/lib/month';
+import { friendlyError, formatCurrency } from '@/lib/household';
+import { getMonthLabel } from '@/lib/month';
 import { supabase } from '@/lib/supabase';
+import { useHousehold } from '@/hooks/use-household';
+import { useMonthData } from '@/hooks/use-month-data';
 
 type ExpenseRow = { id: string; budget_id: string; category_id: string | null; user_id: string; amount: number | string; description: string | null; spent_on: string };
 type Lookup = { id: string; name: string };
@@ -48,7 +52,9 @@ function groupByDay(expenses: ExpenseRow[]): ExpenseSection[] {
 export default function ExpensesScreen() {
   const insets = useSafeAreaInsets();
   const { showToast } = useToast();
-  const [month, setMonth] = useState(currentMonthKey());
+  const { month, setMonth } = useMonth();
+  const household = useHousehold();
+  const monthData = useMonthData(household.householdId, month);
   const [state, setState] = useState<ScreenState>({ status: 'loading' });
   const [editingId, setEditingId] = useState<string | null>(null);
   const [deleteId, setDeleteId] = useState<string | null>(null);
@@ -59,29 +65,31 @@ export default function ExpensesScreen() {
   const [searchOpen, setSearchOpen] = useState(false);
   const [search, setSearch] = useState('');
 
-  const load = useCallback(async () => {
-    setState({ status: 'loading' });
-    try {
-      const context = await getHouseholdContext();
-      if (!context) { setState({ status: 'empty' }); return; }
-      const { start, end } = monthRange(month);
-      const results = await Promise.all([
-        supabase.from('expenses').select('id, budget_id, category_id, user_id, amount, description, spent_on').eq('household_id', context.householdId).gte('spent_on', start).lte('spent_on', end).order('spent_on', { ascending: false }),
-        supabase.from('budgets').select('id, name').eq('household_id', context.householdId),
-        supabase.from('budget_categories').select('id, name').eq('household_id', context.householdId),
-        supabase.from('household_members').select('user_id, display_name, color').eq('household_id', context.householdId),
-      ]);
-      const failure = results.find((result) => result.error);
-      if (failure?.error) throw failure.error;
-      setState({ status: 'ready', expenses: results[0].data ?? [], budgets: results[1].data ?? [], categories: results[2].data ?? [], members: results[3].data ?? [], ownId: context.userId });
-    } catch (loadError) {
-      setState({ status: 'error', message: friendlyError(loadError) });
-    }
-  }, [month]);
+  const load = monthData.reload;
 
-  useFocusEffect(useCallback(() => {
-    void load();
-  }, [load]));
+  useEffect(() => {
+    if (household.loading || monthData.loading) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      setState({ status: 'loading' });
+      return;
+    }
+    if (!household.householdId) {
+      setState({ status: 'empty' });
+      return;
+    }
+    if (household.error || monthData.error) {
+      setState({ status: 'error', message: household.error || monthData.error });
+      return;
+    }
+    setState({
+      status: 'ready',
+      expenses: monthData.expenses,
+      budgets: monthData.budgets,
+      categories: monthData.categories,
+      members: household.members,
+      ownId: household.userId,
+    });
+  }, [household.error, household.householdId, household.loading, household.members, household.userId, monthData.categories, monthData.error, monthData.expenses, monthData.loading, monthData.budgets]);
 
   const expenses = state.status === 'ready' ? state.expenses : [];
   const visibleExpenses = expenses.filter((expense) => {
@@ -92,9 +100,12 @@ export default function ExpensesScreen() {
     return `${expense.description ?? ''} ${budget} ${category}`.toLocaleLowerCase('es-MX').includes(search.trim().toLocaleLowerCase('es-MX'));
   });
   const sections = groupByDay(visibleExpenses);
-  const total = expenses.reduce((sum, expense) => sum + Number(expense.amount), 0);
   const totalByPerson = new Map<string, number>();
   expenses.forEach((expense) => totalByPerson.set(expense.user_id, (totalByPerson.get(expense.user_id) ?? 0) + Number(expense.amount)));
+  const personTotals = state.status === 'ready'
+    ? state.members.map((member) => ({ ...member, total: totalByPerson.get(member.user_id) ?? 0 }))
+    : [];
+  const filteredTotal = visibleExpenses.reduce((sum, expense) => sum + Number(expense.amount), 0);
 
   async function saveEdit(expense: ExpenseRow) {
     if (state.status !== 'ready') return;
@@ -169,16 +180,16 @@ export default function ExpensesScreen() {
       {state.status === 'ready' && expenses.length > 0 && <Card className="gap-3 rounded-3xl bg-app-surface p-4">
         <View className="flex-row items-center justify-between gap-3">
           <AppText className="min-w-0 flex-1 text-sm font-medium text-app-muted">Total de {getMonthLabel(month).toLowerCase()}</AppText>
-          <AppText className="text-2xl font-bold text-app-ink">{formatCurrency(total)}</AppText>
+          <AppText className="text-2xl font-bold text-app-ink">{formatCurrency(filteredTotal)}</AppText>
         </View>
         <View className="h-2 flex-row overflow-hidden rounded-full bg-app-background">
-          {state.members.map((member) => <View key={member.user_id} style={{ width: `${total ? (totalByPerson.get(member.user_id) ?? 0) / total * 100 : 0}%`, backgroundColor: member.color }} />)}
+          {personTotals.map((member) => <View key={member.user_id} style={{ width: `${filteredTotal ? member.total / filteredTotal * 100 : 0}%`, backgroundColor: member.color }} />)}
         </View>
         <View className="flex-row flex-wrap justify-between gap-x-3 gap-y-1">
-          {state.members.map((member) => (
+          {personTotals.map((member) => (
             <View key={member.user_id} className="flex-row items-center gap-1.5">
               <View className="h-2 w-2 rounded-full" style={{ backgroundColor: member.color }} />
-              <AppText className="text-xs text-app-muted">{member.display_name} {formatCurrency(totalByPerson.get(member.user_id) ?? 0)}</AppText>
+              <AppText className="text-xs text-app-muted">{member.display_name} {formatCurrency(member.total)}</AppText>
             </View>
           ))}
           <AppText className="text-xs text-app-muted">{expenses.length} {expenses.length === 1 ? 'gasto' : 'gastos'}</AppText>
@@ -212,7 +223,7 @@ export default function ExpensesScreen() {
         keyExtractor={(expense) => expense.id}
         keyboardShouldPersistTaps="handled"
         contentInsetAdjustmentBehavior="never"
-        contentContainerStyle={{ gap: 12, flexGrow: 1, paddingHorizontal: 18, paddingTop: insets.top + 12, paddingBottom: 120 }}
+        contentContainerStyle={{ gap: 12, flexGrow: 1, paddingHorizontal: 18, paddingTop: Math.max(insets.top, 16) + 12, paddingBottom: Math.max(insets.bottom, 12) + 120 }}
         ListHeaderComponent={listHeader}
         ListEmptyComponent={emptyContent}
         stickySectionHeadersEnabled={false}
@@ -222,14 +233,14 @@ export default function ExpensesScreen() {
             <AppText className="text-sm font-semibold text-app-ink">{formatCurrency(section.total)}</AppText>
           </View>
         )}
-        renderItem={({ item: expense }) => {
+        renderItem={({ item: expense, index }) => {
           const member = state.status === 'ready' ? state.members.find((candidate) => candidate.user_id === expense.user_id) : undefined;
           const budget = state.status === 'ready' ? state.budgets.find((candidate) => candidate.id === expense.budget_id) : undefined;
           const category = state.status === 'ready' ? state.categories.find((candidate) => candidate.id === expense.category_id) : undefined;
           const own = state.status === 'ready' && expense.user_id === state.ownId;
           const editing = editingId === expense.id;
           const confirmingDelete = deleteId === expense.id;
-          return <Card className="gap-3 rounded-3xl bg-app-surface p-3.5">
+          const card = <Card className="gap-3 rounded-3xl bg-app-surface p-3.5">
             <View className="flex-row items-center gap-3">
               <View className="h-10 w-10 items-center justify-center rounded-full" style={{ backgroundColor: member?.color ?? '#52525b' }}>
                 <AppText className="font-semibold text-white">{member?.display_name.slice(0, 1).toUpperCase() ?? '?'}</AppText>
@@ -244,6 +255,10 @@ export default function ExpensesScreen() {
             {own && editing && <View className="gap-2 border-t border-app-divider pt-3"><TextInput accessibilityLabel="Descripción del gasto" className="rounded-xl bg-app-background px-3 py-2.5 text-sm text-app-ink" onChangeText={(description) => setDraft((current) => ({ ...current, description }))} value={draft.description} /><TextInput accessibilityLabel="Monto del gasto" className="rounded-xl bg-app-background px-3 py-2.5 text-sm text-app-ink" keyboardType="decimal-pad" onChangeText={(amount) => setDraft((current) => ({ ...current, amount }))} value={draft.amount} /><View className="flex-row justify-end gap-2"><Pressable onPress={() => setEditingId(null)} className="rounded-xl border border-app-divider px-3 py-2"><AppText className="text-xs text-app-muted">Cancelar</AppText></Pressable><Pressable disabled={busyId === expense.id} onPress={() => void saveEdit(expense)} className="rounded-xl bg-summary-background px-3 py-2"><AppText className="text-xs font-semibold text-white">{busyId === expense.id ? 'Guardando…' : 'Guardar'}</AppText></Pressable></View></View>}
             {own && confirmingDelete && <View className="flex-row items-center justify-end gap-2 border-t border-app-divider pt-3"><AppText className="mr-auto text-xs text-app-muted">¿Eliminar este gasto?</AppText><Pressable onPress={() => setDeleteId(null)} className="rounded-xl border border-app-divider px-3 py-2"><AppText className="text-xs text-app-muted">Cancelar</AppText></Pressable><Pressable disabled={busyId === expense.id} onPress={() => void deleteExpense(expense)} className="rounded-xl bg-status-over px-3 py-2"><AppText className="text-xs font-semibold text-white">{busyId === expense.id ? 'Eliminando…' : 'Eliminar'}</AppText></Pressable></View>}
           </Card>;
+
+          return own
+            ? <GastoRow index={index} onDelete={() => setDeleteId(expense.id)}>{card}</GastoRow>
+            : card;
         }}
       />
       <BottomNavigation />

@@ -141,8 +141,8 @@ export default function NewExpenseScreen() {
     : 'Elige un concepto para ver cuánto queda.';
   const amountFontSize = amount.length > 10 ? 26 : amount.length > 8 ? 34 : amount.length > 6 ? 42 : 56;
   const amountInputWidth = amount.length ? Math.min(230, Math.max(40, amount.length * amountFontSize * 0.58 + 12)) : 40;
-  const today = spentOn;
-  const yesterday = offsetDate(spentOn, -1);
+  const today = localDateKey();
+  const yesterday = offsetDate(today, -1);
   const isToday = spentOn === today;
   const isYesterday = spentOn === yesterday;
   const webDateProps = { type: 'date' } as TextInputProps;

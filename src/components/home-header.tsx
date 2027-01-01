@@ -11,6 +11,7 @@ type HomeHeaderProps = {
   members: HomeMember[];
   month: string;
   onMonthChange: (month: string) => void;
+  dailyBudget?: number;
 };
 
 function capitalize(value: string) {
@@ -23,7 +24,7 @@ function greeting(date: Date) {
   return 'Buenas noches';
 }
 
-export function HomeHeader({ name, members, month, onMonthChange }: HomeHeaderProps) {
+export function HomeHeader({ name, members, month, onMonthChange, dailyBudget }: HomeHeaderProps) {
   const now = new Date();
   const dateLabel = capitalize(new Intl.DateTimeFormat('es-MX', {
     weekday: 'long',
@@ -54,7 +55,7 @@ export function HomeHeader({ name, members, month, onMonthChange }: HomeHeaderPr
         </View>
       </View>
 
-      <MonthSelector month={month} onMonthChange={onMonthChange} />
+      <MonthSelector month={month} onMonthChange={onMonthChange} dailyBudget={dailyBudget} />
     </View>
   );
 }

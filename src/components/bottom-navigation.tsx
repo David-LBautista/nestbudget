@@ -4,7 +4,7 @@ import { SymbolView } from 'expo-symbols';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { AppText } from '@/components/ui/app-text';
-import { currentMonthKey } from '@/lib/month';
+import { useMonth } from '@/components/month-provider';
 
 const items = [
   {
@@ -31,6 +31,7 @@ const items = [
 
 export function BottomNavigation() {
   const pathname = usePathname();
+  const { month } = useMonth();
   function renderItem(item: (typeof items)[number]) {
     const active = item.href === '/' ? pathname === '/' : pathname.startsWith(item.href);
     return (
@@ -49,9 +50,8 @@ export function BottomNavigation() {
     <SafeAreaView edges={['bottom']} className="border-t border-app-divider bg-app-surface">
       <View className="flex-row px-2 pb-1 pt-2">
         {items.slice(0, 2).map(renderItem)}
-        <Pressable accessibilityRole="button" accessibilityLabel="Agregar gasto" onPress={() => router.push({ pathname: '/expenses/new', params: { month: currentMonthKey() } })} className="h-14 flex-1 items-center justify-center gap-0.5">
-          <SymbolView name={{ ios: 'plus', android: 'add', web: 'add' }} size={22} tintColor="#52525b" />
-          <AppText className="text-xs text-app-muted">Gasto</AppText>
+        <Pressable accessibilityRole="button" accessibilityLabel="Registrar gasto" onPress={() => router.push({ pathname: '/expenses/new', params: { month } })} className="-mt-7 h-16 w-16 items-center justify-center self-center rounded-full bg-summary-background shadow-lg">
+          <SymbolView name={{ ios: 'plus', android: 'add', web: 'add' }} size={28} tintColor="#ffffff" />
         </Pressable>
         {items.slice(2).map(renderItem)}
       </View>
