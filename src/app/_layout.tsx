@@ -1,25 +1,28 @@
 import '@/global.css';
 import { Inter_400Regular, Inter_500Medium, Inter_600SemiBold, Inter_700Bold } from '@expo-google-fonts/inter';
+import { Montserrat_700Bold } from '@expo-google-fonts/montserrat';
 import { useFonts } from 'expo-font';
 import { router, Stack, useSegments } from 'expo-router';
 import { useEffect, useState } from 'react';
-import { ActivityIndicator, View } from 'react-native';
+import { ActivityIndicator, KeyboardAvoidingView, Platform, View } from 'react-native';
+import { GestureHandlerRootView } from 'react-native-gesture-handler';
+import { KeyboardProvider } from 'react-native-keyboard-controller';
 
+import { BiometricGate } from '@/components/biometric-gate';
+import { MonthProvider } from '@/components/month-provider';
 import { ToastProvider } from '@/components/toast-provider';
 import { supabase } from '@/lib/supabase';
 
 type AuthState = 'checking' | 'signed-in' | 'signed-out';
 
 export default function RootLayout() {
-  const [loaded] = useFonts([{
-    fontFamily: 'Inter',
-    fontDefinitions: [
-      { path: Inter_400Regular, weight: 400 },
-      { path: Inter_500Medium, weight: 500 },
-      { path: Inter_600SemiBold, weight: 600 },
-      { path: Inter_700Bold, weight: 700 },
-    ],
-  }]);
+  const [loaded] = useFonts({
+    Inter_400Regular,
+    Inter_500Medium,
+    Inter_600SemiBold,
+    Inter_700Bold,
+    Montserrat_700Bold,
+  });
   const [authState, setAuthState] = useState<AuthState>('checking');
   const segments = useSegments();
   const isLoginRoute = segments[0] === 'login';
@@ -54,16 +57,46 @@ export default function RootLayout() {
   }
 
   return (
-    <ToastProvider>
-      <Stack
-        screenOptions={{
-          headerShadowVisible: false,
-          headerStyle: { backgroundColor: '#f4f4f5' },
-          headerTintColor: '#18181b',
-          headerTitleStyle: { color: '#18181b', fontFamily: 'Inter', fontWeight: '600' },
-          contentStyle: { backgroundColor: '#f4f4f5' },
-        }}
-      />
-    </ToastProvider>
+    <KeyboardProvider>
+      <GestureHandlerRootView style={{ flex: 1 }}>
+        <KeyboardAvoidingView
+          className="flex-1"
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+          enabled
+        >
+        {authState === 'signed-in' ? (
+          <BiometricGate>
+            <MonthProvider>
+              <ToastProvider>
+                <Stack
+                screenOptions={{
+                  headerShadowVisible: false,
+                  headerStyle: { backgroundColor: '#f4f4f5' },
+                  headerTintColor: '#18181b',
+                  headerTitleStyle: { color: '#18181b', fontFamily: 'Inter', fontWeight: '600' },
+                  contentStyle: { backgroundColor: '#f4f4f5' },
+                }}
+                />
+              </ToastProvider>
+            </MonthProvider>
+          </BiometricGate>
+        ) : (
+          <MonthProvider>
+            <ToastProvider>
+              <Stack
+              screenOptions={{
+                headerShadowVisible: false,
+                headerStyle: { backgroundColor: '#f4f4f5' },
+                headerTintColor: '#18181b',
+                headerTitleStyle: { color: '#18181b', fontFamily: 'Inter', fontWeight: '600' },
+                contentStyle: { backgroundColor: '#f4f4f5' },
+              }}
+              />
+            </ToastProvider>
+          </MonthProvider>
+        )}
+        </KeyboardAvoidingView>
+      </GestureHandlerRootView>
+    </KeyboardProvider>
   );
 }
